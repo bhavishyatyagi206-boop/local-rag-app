@@ -1,6 +1,6 @@
-# Grove · Local RAG
+# B ai · Local RAG
 
-Grove is a conversational assistant for general questions, code, and searchable documents. It runs on FastAPI and SQLite. You can use Ollama locally, configure an OpenAI-compatible endpoint, or search your files offline without a model.
+B ai is a conversational assistant for general questions, code, and searchable documents. It runs on FastAPI and SQLite. You can use Ollama locally, configure an OpenAI-compatible endpoint, or search your files offline without a model.
 
 ## Choose how to answer
 
