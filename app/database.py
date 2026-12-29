@@ -392,10 +392,26 @@ class Database:
             "debug": debug,
         }
 
+    def save_exchange(self, conv_id, question, result, scope):
+        """Store a complete exchange atomically, only after generation succeeds."""
+        import uuid
+        reply_id = str(uuid.uuid4())
+        debug = dict(result["debug"], scope=scope)
+        with self._get_connection() as conn:
+            conn.executemany(
+                "INSERT INTO messages (id, conversation_id, role, content, citations_json, debug_json) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [(str(uuid.uuid4()), conv_id, "user", question, "[]", json.dumps({"scope": scope})),
+                 (reply_id, conv_id, "assistant", result["answer"],
+                  json.dumps(result["citations"]), json.dumps(debug))],
+            )
+        return {"id": reply_id, "conversation_id": conv_id, "role": "assistant",
+                "content": result["answer"], "citations": result["citations"], "debug": debug}
+
     def list_messages(self, conv_id: str) -> List[Dict[str, Any]]:
         with self._get_connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC",
+                "SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC",
                 (conv_id,),
             ).fetchall()
             messages = []

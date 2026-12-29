@@ -246,6 +246,7 @@ class KnowledgeBaseManager:
         query: str,
         top_k: int = 5,
         doc_ids: Optional[List[str]] = None,
+        *, mode: str = "auto", history=None,
     ) -> Dict[str, Any]:
         """
         Query a specific Knowledge Base with KB boundary isolation.
@@ -267,13 +268,23 @@ class KnowledgeBaseManager:
                 )
 
         retrieval_start = time.time()
-        retrieved_chunks = kb.retrieve(query=query, top_k=top_k, doc_ids=doc_ids)
+        retrieved_chunks = []
+        if mode != "chat":
+            retrieved_chunks = kb.retrieve(query=query, top_k=top_k, doc_ids=doc_ids)
+            if history and not any(score > 0 for _, score in retrieved_chunks):
+                # Resolve short follow-ups without crossing document or chat boundaries.
+                words = set(query.lower().strip("?.!").split())
+                if words & {"that", "it", "this", "those", "more", "again", "its", "them"}:
+                    previous = next((m["content"] for m in reversed(history)
+                                     if m["role"] == "user"), "")
+                    if previous:
+                        retrieved_chunks = kb.retrieve(query=previous, top_k=top_k, doc_ids=doc_ids)
 
         retrieved_chunks = [(c, score) for c, score in retrieved_chunks if score > 0]
 
         # Handle summary/overview requests gracefully
         q_clean = query.lower().strip()
-        if any(trig in q_clean for trig in SUMMARY_TRIGGERS) and not retrieved_chunks:
+        if mode != "chat" and any(trig in q_clean for trig in SUMMARY_TRIGGERS) and not retrieved_chunks:
             allowed_docs = set(doc_ids) if doc_ids is not None else None
             summary_chunks = []
             for c in kb.chunks:
@@ -288,8 +299,19 @@ class KnowledgeBaseManager:
         retrieval_ms = (time.time() - retrieval_start) * 1000
 
         llm_start = time.time()
-        answer, provider_name, model_name = self.llm.generate_answer(query, retrieved_chunks)
-        if not retrieved_chunks and provider_name != "extractive":
+        client = self.llm
+        options = {} if history is None else {"history": history, "strict": mode == "documents"}
+        if history is not None and client.provider == "extractive" and mode != "documents" and not retrieved_chunks:
+            raise LLMError("General chat needs a language model. Choose Ollama or use Documents.", 503)
+        try:
+            answer, provider_name, model_name = client.generate_answer(query, retrieved_chunks, **options)
+        except LLMError:
+            if history is None or not retrieved_chunks:
+                raise
+            answer, provider_name, model_name = LLMClient(provider="extractive").generate_answer(
+                query, retrieved_chunks
+            )
+        if history is None and not retrieved_chunks and provider_name != "extractive":
             answer = "General knowledge · No matching document passages found.\n\n" + answer
         llm_ms = (time.time() - llm_start) * 1000
 
@@ -315,7 +337,7 @@ class KnowledgeBaseManager:
             })
 
         has_relevant = any(score > 0.0 for _, score in retrieved_chunks)
-        status_val = "answered" if (has_relevant or self.llm.provider != "extractive") else "no_relevant_context"
+        status_val = "answered" if (has_relevant or provider_name != "extractive") else "no_relevant_context"
 
         return {
             "answer": answer,
@@ -325,6 +347,9 @@ class KnowledgeBaseManager:
             "citations": citations,
             "debug": {
                 "query": query,
+                "mode": mode,
+                "provider": provider_name,
+                "model": model_name,
                 "retrieved_chunks": [c.id for c, _ in retrieved_chunks],
                 "scores": [round(s, 4) for _, s in retrieved_chunks],
                 "timings_ms": {

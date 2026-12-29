@@ -56,6 +56,7 @@ app.add_middleware(
 
 # Global services initialization
 db = Database(settings.DATABASE_PATH)
+configured_provider = settings.LLM_PROVIDER.lower()
 llm_client = LLMClient()
 kb_manager = KnowledgeBaseManager(db=db, llm_client=llm_client)
 
@@ -96,6 +97,7 @@ def health_check():
 
     return HealthResponse(
         status="healthy",
+        configured_provider=configured_provider,
         active_provider=settings.LLM_PROVIDER,
         active_model=settings.LLM_MODEL if settings.LLM_PROVIDER != "extractive" else "extractive",
         database_status="connected",
@@ -106,11 +108,19 @@ def health_check():
 
 @app.post("/settings/provider")
 def update_provider(payload: Dict[str, Any]):
-    provider = payload.get("provider", "ollama").lower()
+    provider = str(payload.get("provider", "ollama")).lower()
     model = payload.get("model", "llama3.2")
+    if not isinstance(model, str) or not model.strip():
+        raise HTTPException(status_code=400, detail="Specify a model name")
+    if provider not in {"extractive", "ollama", configured_provider}:
+        raise HTTPException(status_code=400, detail="Unsupported model provider")
     settings.LLM_PROVIDER = provider
     settings.LLM_MODEL = model
-    kb_manager.llm = LLMClient(provider=provider, model=model)
+    local_override = provider == "ollama" and configured_provider.startswith("openai")
+    kb_manager.llm = LLMClient(
+        provider=provider, model=model,
+        base_url="http://localhost:11434" if local_override else settings.LLM_BASE_URL,
+    )
     return {
         "status": "updated",
         "provider": settings.LLM_PROVIDER,
@@ -325,35 +335,24 @@ def send_message(conv_id: str, payload: MessageCreate):
 
     kb_id = conv["kb_id"]
 
-    # 1. Store user message
-    user_msg_id = str(uuid.uuid4())
-    db.add_message(
-        msg_id=user_msg_id,
-        conv_id=conv_id,
-        role="user",
-        content=payload.content,
+    question = payload.content.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="Enter a question.")
+    if payload.mode == "chat" and payload.doc_ids:
+        raise HTTPException(status_code=422, detail="Use Documents mode to select files.")
+    scope = {"mode": payload.mode, "documents": sorted(payload.doc_ids)
+             if payload.doc_ids is not None else None}
+    history = []
+    for msg in reversed(db.list_messages(conv_id)[-8:]):
+        if (msg.get("debug") or {}).get("scope") != scope:
+            break
+        if msg["role"] in ("user", "assistant"):
+            history.append({"role": msg["role"], "content": msg["content"][:1800]})
+    result = kb_manager.ask(
+        kb_id=kb_id, query=question, top_k=payload.top_k or 5,
+        doc_ids=payload.doc_ids, mode=payload.mode, history=history[::-1],
     )
-
-    # 2. Run RAG query
-    rag_result = kb_manager.ask(
-        kb_id=kb_id,
-        query=payload.content,
-        top_k=payload.top_k or 5,
-        doc_ids=payload.doc_ids,
-    )
-
-    # 3. Store assistant message
-    asst_msg_id = str(uuid.uuid4())
-    asst_msg = db.add_message(
-        msg_id=asst_msg_id,
-        conv_id=conv_id,
-        role="assistant",
-        content=rag_result["answer"],
-        citations=rag_result["citations"],
-        debug=rag_result["debug"],
-    )
-
-    return asst_msg
+    return db.save_exchange(conv_id, question, result, scope)
 
 
 @app.get("/conversations/search", response_model=List[ConversationResponse])

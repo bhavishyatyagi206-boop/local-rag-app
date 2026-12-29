@@ -3,12 +3,13 @@ Pydantic schemas for request and response validation.
 """
 
 from __future__ import annotations
-from typing import Any, Dict, List, Optional
+from typing import Literal, Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
 class HealthResponse(BaseModel):
     status: str
+    configured_provider: str = "ollama"
     active_provider: str
     active_model: str
     database_status: str
@@ -100,6 +101,7 @@ class ConversationResponse(BaseModel):
 
 
 class MessageCreate(BaseModel):
+    mode: Literal["auto", "chat", "documents"] = "auto"
     content: str = Field(..., min_length=1)
     top_k: Optional[int] = Field(default=5, ge=1, le=20)
     doc_ids: Optional[List[str]] = None
