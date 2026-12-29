@@ -40,7 +40,7 @@ A fully local, privacy-first Retrieval-Augmented Generation (RAG) web applicatio
 
 ```bash
 # Navigate to the project directory
-cd /Users/bhavishyatyagi/local-rag-app
+cd local-rag-app
 
 # Create virtual environment
 python3 -m venv .venv
@@ -77,9 +77,21 @@ Access interactive Swagger API documentation at **`http://127.0.0.1:8000/docs`**
 
 ---
 
+## Try a focused search
+
+1. Choose **Extractive** for offline answers without an LLM. Upload two text files with different library hours.
+2. Use **Search in** above the question box to select one file. Ask “When does the library open?” and click the citation to check the source. Select **All indexed documents** to search the whole knowledge base again.
+3. Try a Hindi or accented keyword from your document. Search keeps combining marks with their letters. It matches words in the original language and does not translate them.
+
+The selector scopes retrieval for each question. Generative modes can still answer from general knowledge when nothing matches. Those answers are labeled and have no document citations. Use extractive mode if you only want text from your files.
+
+Keyword search is the default. For hybrid search, set `EMBEDDING_PROVIDER=ollama`, `EMBEDDING_MODEL=nomic-embed-text` and `EMBEDDING_BASE_URL=http://localhost:11434` in your local `.env`, then restart the server with that model available. Selected passages and the query go to the configured embedding endpoint. The first query may take longer while passages are embedded. The app caches vectors in memory and falls back to BM25 on embedding errors. Answer generation uses a separate provider.
+
+**Upgrading an existing library** — Reprocess previously uploaded long documents with the ↺ button to rebuild passages that may have skipped text after an early paragraph break.
+
 ## Running the Tests
 
-To run the complete test suite (27 tests covering extraction, PDF edge cases, persistence, hybrid retrieval, and API endpoints):
+To run the complete test suite (covering extraction, PDF edge cases, persistence, hybrid retrieval, and API endpoints):
 
 ```bash
 .venv/bin/python run_tests.py
