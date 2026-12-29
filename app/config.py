@@ -15,7 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 class Settings:
-    PROJECT_NAME: str = "Local RAG Assistant"
+    PROJECT_NAME: str = "B ai"
     DATABASE_PATH: str = os.getenv("DATABASE_PATH", str(BASE_DIR / "data" / "rag.db"))
     UPLOADS_DIR: str = os.getenv("UPLOADS_DIR", str(BASE_DIR / "data" / "uploads"))
     MAX_UPLOAD_SIZE_MB: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "25"))
@@ -38,3 +38,4 @@ class Settings:
 
 
 settings = Settings()
+

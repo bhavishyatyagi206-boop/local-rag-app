@@ -1,5 +1,5 @@
 """
-FastAPI application for Local RAG Web App.
+FastAPI application for B ai.
 Includes all REST endpoints, CORS, static file serving, and error handlers.
 """
 
@@ -36,7 +36,7 @@ from app.schemas import (
 from app.services import IngestionValidationError, KnowledgeBaseManager
 
 app = FastAPI(
-    title="Local RAG Web App",
+    title=settings.PROJECT_NAME,
     description="Full-featured local RAG engine with multi-format ingestion, lexical/hybrid search, and grounded citations.",
     version="1.0.0",
 )
@@ -83,7 +83,7 @@ async def serve_index():
     index_file = static_path / "index.html"
     if index_file.exists():
         return FileResponse(index_file)
-    return JSONResponse({"message": "Local RAG API is running. UI not found at static/index.html."})
+    return JSONResponse({"message": f"{settings.PROJECT_NAME} API is running. UI not found at static/index.html."})
 
 
 # ------------------ Health Endpoint ------------------
