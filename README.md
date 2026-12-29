@@ -1,6 +1,18 @@
-# Local RAG Web Application
+# Grove · Local RAG
 
-A fully local, privacy-first Retrieval-Augmented Generation (RAG) web application with multi-format document ingestion, SQLite persistence, Okapi BM25 and Hybrid Dense Vector (RRF) retrieval, page-level grounded citations, and a responsive web UI.
+Grove is a conversational assistant for general questions, code, and searchable documents. It runs on FastAPI and SQLite. You can use Ollama locally, configure an OpenAI-compatible endpoint, or search your files offline without a model.
+
+## Choose how to answer
+
+| Mode | What happens |
+| --- | --- |
+| **Chat** | Ask a model anything without uploading or searching files. Try “Show me binary search in C++”, then “Trace it with five numbers”. |
+| **Auto** | Search your workspace or selected file for helpful passages. The model can answer general questions even without a match. |
+| **Documents** | Search your files and ask the model to stick to the evidence. No match returns a message instead of a general answer. |
+
+Use **+** to attach files, **Enter** to send and **Shift+Enter** for a new line. Open a numbered citation to check the source passage. Use **New chat** to start fresh. You can search, rename, reopen and delete conversations in the sidebar.
+
+Chats are saved in the local database. Up to eight recent messages (1,800 characters each) accompany the next model request within the same conversation, mode and file selection. Changing scope starts fresh context. A configured remote provider receives the question, recent context and any relevant passages. Keep the default local endpoint for private work. A language model can make mistakes, so verify important answers against the source.
 
 ---
 
@@ -28,7 +40,7 @@ A fully local, privacy-first Retrieval-Augmented Generation (RAG) web applicatio
 - **Web UI (`app/static/index.html`)**:
   - Plain modern HTML5/CSS/JavaScript (no build step or Node.js required).
   - Multi-file drag-and-drop upload, real-time status badges, chunk counts.
-  - Interactive chat with clickable citations opening a side drawer with source excerpt and metadata.
+  - Interactive chat with clickable citations opening a dialog with source excerpt and metadata.
   - Collapsible retrieval debug panel displaying BM25/RRF scores and latency breakdown.
   - Light and Dark theme toggle.
 
@@ -80,14 +92,14 @@ Access interactive Swagger API documentation at **`http://127.0.0.1:8000/docs`**
 ## Try a focused search
 
 1. Choose **Extractive** for offline answers without an LLM. Upload two text files with different library hours.
-2. Use **Search in** above the question box to select one file. Ask “When does the library open?” and click the citation to check the source. Select **All indexed documents** to search the whole knowledge base again.
+2. Use the file picker in the question box to select one file. Ask “When does the library open?” and click the citation to check the source. Select **All files** to search the whole knowledge base again.
 3. Try a Hindi or accented keyword from your document. Search keeps combining marks with their letters. It matches words in the original language and does not translate them.
 
-The selector scopes retrieval for each question. Generative modes can still answer from general knowledge when nothing matches. Those answers are labeled and have no document citations. Use extractive mode if you only want text from your files.
+The selector scopes retrieval for each question. Auto can respond from general knowledge when nothing matches. These replies have no document citations. Use extractive mode if you only want text from your files.
 
 Keyword search is the default. For hybrid search, set `EMBEDDING_PROVIDER=ollama`, `EMBEDDING_MODEL=nomic-embed-text` and `EMBEDDING_BASE_URL=http://localhost:11434` in your local `.env`, then restart the server with that model available. Selected passages and the query go to the configured embedding endpoint. The first query may take longer while passages are embedded. The app caches vectors in memory and falls back to BM25 on embedding errors. Answer generation uses a separate provider.
 
-**Upgrading an existing library** — Reprocess previously uploaded long documents with the ↺ button to rebuild passages that may have skipped text after an early paragraph break.
+**Upgrading an existing library** — Reprocess previously uploaded long documents with the Reprocess button under Documents to rebuild passages that may have skipped text after an early paragraph break.
 
 ## Running the Tests
 
@@ -117,7 +129,7 @@ To compute **Recall@k**, **MRR (Mean Reciprocal Rank)**, **Citation Validity**, 
 
 ## Ollama Setup (Optional for Generative Mode)
 
-By default, the application runs in **Extractive Mode** with zero external dependencies. To enable local generative LLMs via Ollama:
+The default chat provider is **Ollama**. Without a running model, matching files can still return direct quotes. Choose **Extractive** in Model settings for offline file search. To set up local chat:
 
 1. Install Ollama:
    - **macOS / Linux**: Download from [ollama.com](https://ollama.com) or run `brew install ollama` (macOS).
@@ -148,7 +160,7 @@ Refer to `.env.example` for all configurable environment variables:
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLM_PROVIDER` | `extractive` | Provider: `extractive`, `ollama`, or `openai_compatible` |
+| `LLM_PROVIDER` | `ollama` | Provider: `extractive`, `ollama`, or `openai_compatible` |
 | `LLM_MODEL` | `llama3.2` | Model identifier |
 | `LLM_BASE_URL` | `http://localhost:11434` | Endpoint for Ollama or OpenAI-compatible server |
 | `LLM_API_KEY` | *(empty)* | Optional API key for OpenAI-compatible endpoints |
@@ -177,7 +189,7 @@ Refer to `.env.example` for all configurable environment variables:
 - [x] External LLM client with retries, timeouts, and clean 502/503 errors
 - [x] Hybrid BM25 + Dense vector retrieval with Reciprocal Rank Fusion (RRF)
 - [x] Dynamic model tracking per chunk with automatic re-indexing upon model change
-- [x] Responsive Web UI with drag-and-drop upload, chat, citations drawer, retrieval debug panel, theme toggle
+- [x] Responsive Web UI with drag-and-drop upload, chat, citation dialog, retrieval debug panel, theme toggle
 - [x] Benchmark evaluation harness with 22 questions reporting Recall@k, MRR, citation validity
 
 ### Not Implemented / Out of Scope
