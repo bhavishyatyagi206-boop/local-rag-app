@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Grove · Local RAG</title>
+    <title>B ai · Local RAG</title>
     <style>
       * {
         box-sizing: border-box;
@@ -578,7 +578,7 @@
     <div id="veil"></div>
     <aside>
       <div class="brand">
-        <span class="logo"></span>Grove<span class="grow"></span
+        <span class="logo"></span>B ai<span class="grow"></span
         ><button id="closeSide" data-i="x" title="Close sidebar"></button>
       </div>
       <button id="new" class="primary" data-i="plus">New chat</button>
@@ -595,7 +595,7 @@
       <div id="history"></div>
       <hr />
       <button id="settings" data-i="sliders">Model settings</button>
-      <small style="padding: 4px 11px">Grove · Local RAG</small>
+      <small style="padding: 4px 11px">B ai · Local RAG</small>
     </aside>
     <main class="fresh">
       <header>
@@ -618,7 +618,7 @@
             id="input"
             rows="1"
             placeholder="Ask anything…"
-            aria-label="Message Grove"
+            aria-label="Message B ai"
           ></textarea>
           <div class="row">
             <button type="button" id="attach" data-i="plus" title="Upload documents"></button>
@@ -1146,7 +1146,7 @@
             : m.citations?.length
               ? "With sources"
               : "General chat";
-        label.append("Grove", el("small", type));
+        label.append("B ai", el("small", type));
         const answer = el("div", "", "answer");
         markdown(answer, m.content);
         node.append(label, answer);
