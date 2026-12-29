@@ -14,7 +14,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.config import settings
 from app.database import Database, sanitize_filename
 from app.llm import LLMClient, LLMError
-from ragcore import Chunk, IngestError, KnowledgeBase, chunk_text, extract
+from ragcore import (Chunk, IngestError, KnowledgeBase, OllamaEmbeddingProvider,
+                     chunk_text, evidence_excerpt, extract)
 
 
 SUMMARY_TRIGGERS = (
@@ -42,13 +43,22 @@ class KnowledgeBaseManager:
         self.uploads_dir.mkdir(parents=True, exist_ok=True)
         self.reload_all_from_db()
 
+    @staticmethod
+    def _new_kb(kb_id: str, name: str) -> KnowledgeBase:
+        kb = KnowledgeBase(id=kb_id, name=name)
+        if settings.EMBEDDING_PROVIDER.lower() == "ollama":
+            kb.set_embedding_provider(OllamaEmbeddingProvider(
+                model=settings.EMBEDDING_MODEL, base_url=settings.EMBEDDING_BASE_URL
+            ))
+        return kb
+
     def reload_all_from_db(self) -> None:
         """Reload all knowledge bases and chunks from SQLite on startup."""
         kb_records = self.db.list_kbs()
         self.kbs.clear()
         for rec in kb_records:
             kb_id = rec["id"]
-            kb = KnowledgeBase(id=kb_id, name=rec["name"])
+            kb = self._new_kb(kb_id, name=rec["name"])
             chunks = self.db.get_chunks_for_kb(kb_id)
             kb.chunks = chunks
             kb.reindex()
@@ -60,7 +70,7 @@ class KnowledgeBaseManager:
         rec = self.db.get_kb(kb_id)
         if not rec:
             return None
-        kb = KnowledgeBase(id=kb_id, name=rec["name"])
+        kb = self._new_kb(kb_id, name=rec["name"])
         kb.chunks = self.db.get_chunks_for_kb(kb_id)
         kb.reindex()
         self.kbs[kb_id] = kb
@@ -69,7 +79,7 @@ class KnowledgeBaseManager:
     def create_kb(self, name: str, description: str = "") -> Dict[str, Any]:
         kb_id = str(uuid.uuid4())
         rec = self.db.create_kb(kb_id=kb_id, name=name, description=description)
-        self.kbs[kb_id] = KnowledgeBase(id=kb_id, name=name)
+        self.kbs[kb_id] = self._new_kb(kb_id, name=name)
         return rec
 
     def delete_kb(self, kb_id: str) -> bool:
@@ -259,9 +269,11 @@ class KnowledgeBaseManager:
         retrieval_start = time.time()
         retrieved_chunks = kb.retrieve(query=query, top_k=top_k, doc_ids=doc_ids)
 
+        retrieved_chunks = [(c, score) for c, score in retrieved_chunks if score > 0]
+
         # Handle summary/overview requests gracefully
         q_clean = query.lower().strip()
-        if any(trig in q_clean for trig in SUMMARY_TRIGGERS) and (not retrieved_chunks or all(s <= 0.0 for _, s in retrieved_chunks)):
+        if any(trig in q_clean for trig in SUMMARY_TRIGGERS) and not retrieved_chunks:
             allowed_docs = set(doc_ids) if doc_ids is not None else None
             summary_chunks = []
             for c in kb.chunks:
@@ -277,6 +289,8 @@ class KnowledgeBaseManager:
 
         llm_start = time.time()
         answer, provider_name, model_name = self.llm.generate_answer(query, retrieved_chunks)
+        if not retrieved_chunks and provider_name != "extractive":
+            answer = "General knowledge · No matching document passages found.\n\n" + answer
         llm_ms = (time.time() - llm_start) * 1000
 
         total_ms = (time.time() - start_t) * 1000
@@ -290,7 +304,7 @@ class KnowledgeBaseManager:
             if chunk.id in seen:
                 continue
             seen.add(chunk.id)
-            excerpt = chunk.text[:280].strip() + ("..." if len(chunk.text) > 280 else "")
+            excerpt = evidence_excerpt(chunk.text, query)
             citations.append({
                 "chunk_id": chunk.id,
                 "doc_id": chunk.doc_id,
