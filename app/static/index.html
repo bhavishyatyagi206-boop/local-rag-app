@@ -248,6 +248,12 @@
 
     <!-- Input Bar -->
     <div class="chat-input-bar">
+      <label style="display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:13px">
+        Search in
+        <select id="source-filter" style="max-width:70%;width:auto">
+          <option value="">All indexed documents</option>
+        </select>
+      </label>
       <div class="input-row">
         <textarea id="query-input" class="chat-textarea" placeholder="Ask a question grounded in your documents (Enter to send, Shift+Enter for newline)..." rows="1"></textarea>
         <button id="send-btn" class="primary" style="height: 44px; padding: 0 20px;">Ask</button>
@@ -277,6 +283,8 @@
     // App State
     let currentKbId = null;
     let currentConvId = null;
+    const sourceFilter = document.getElementById('source-filter');
+    let messageVersion = 0;
     let kbs = [];
     let conversations = [];
 
@@ -375,11 +383,16 @@
     }
 
     async function onKbChanged() {
-      currentKbId = kbSelect.value;
+      const kbId = kbSelect.value;
+      currentKbId = kbId;
+      currentConvId = null;
+      chatMessages.replaceChildren();
+      citationDrawer.style.display = 'none';
+      sourceFilter.replaceChildren(new Option('All indexed documents', ''));
       const activeKb = kbs.find(k => k.id === currentKbId);
       headerKbName.innerText = activeKb ? activeKb.name : '';
       await loadDocuments();
-      await loadConversations();
+      if (currentKbId === kbId) await loadConversations();
     }
 
     newKbBtn.onclick = async () => {
@@ -408,8 +421,16 @@
     async function loadDocuments() {
       if (!currentKbId) return;
       try {
-        const res = await fetch(`/kbs/${currentKbId}/documents`);
+        const kbId = currentKbId;
+        const res = await fetch(`/kbs/${kbId}/documents`);
         const docs = await res.json();
+        if (currentKbId !== kbId) return;
+        const selected = sourceFilter.value;
+        sourceFilter.replaceChildren(new Option('All indexed documents', ''));
+        for (const doc of docs) {
+          if (doc.status === 'indexed') sourceFilter.add(new Option(doc.name, doc.id));
+        }
+        if (docs.some(d => d.id === selected && d.status === 'indexed')) sourceFilter.value = selected;
         docCount.innerText = docs.length;
         docList.innerHTML = '';
         if (docs.length === 0) {
@@ -422,7 +443,7 @@
           const badgeClass = d.status === 'indexed' ? 'badge-success' : (d.status === 'processing' ? 'badge-warning' : 'badge-danger');
           item.innerHTML = `
             <div class="doc-title-row">
-              <span title="${d.name}">${d.name.length > 22 ? d.name.substring(0, 20) + '...' : d.name}</span>
+              <span class="doc-name"></span>
               <span class="badge ${badgeClass}">${d.status}</span>
             </div>
             <div style="color: var(--text-muted); font-size: 11px;">
@@ -430,10 +451,14 @@
             </div>
             <div class="doc-actions">
               <button onclick="reprocessDoc('${d.id}')" title="Reprocess">↺</button>
-              <button onclick="renameDoc('${d.id}', '${d.name}')" title="Rename">✎</button>
+              <button class="rename" title="Rename">✎</button>
               <button class="danger" onclick="deleteDoc('${d.id}')" title="Delete">✕</button>
             </div>
           `;
+          const name = item.querySelector('.doc-name');
+          name.title = d.name;
+          name.textContent = d.name.length > 22 ? d.name.slice(0, 20) + '…' : d.name;
+          item.querySelector('.rename').onclick = () => renameDoc(d.id, d.name);
           docList.appendChild(item);
         });
       } catch (e) {
@@ -532,8 +557,11 @@
     async function loadConversations() {
       if (!currentKbId) return;
       try {
-        const res = await fetch(`/kbs/${currentKbId}/conversations`);
-        conversations = await res.json();
+        const kbId = currentKbId;
+        const res = await fetch(`/kbs/${kbId}/conversations`);
+        const list = await res.json();
+        if (currentKbId !== kbId) return;
+        conversations = list;
         convSelect.innerHTML = '';
         if (conversations.length === 0) {
           const defaultChat = await fetch(`/kbs/${currentKbId}/conversations`, {
@@ -542,6 +570,7 @@
             body: JSON.stringify({ title: 'General Discussion' })
           });
           const newConv = await defaultChat.json();
+          if (currentKbId !== kbId) return;
           conversations.push(newConv);
         }
         conversations.forEach(c => {
@@ -585,8 +614,11 @@
     async function loadMessages() {
       if (!currentConvId) return;
       try {
-        const res = await fetch(`/conversations/${currentConvId}/messages`);
+        const convId = currentConvId;
+        const version = ++messageVersion;
+        const res = await fetch(`/conversations/${convId}/messages`);
         const msgs = await res.json();
+        if (version !== messageVersion || convId !== currentConvId) return;
         chatMessages.innerHTML = '';
         if (msgs.length === 0) {
           chatMessages.innerHTML = `
@@ -612,7 +644,7 @@
         citationsHtml = '<div class="citations-container">' +
           m.citations.map(c => `
             <div class="citation-pill" onclick="openCitation('${c.doc_id}', '${c.chunk_id}')">
-              📄 <strong>${c.doc_name}</strong> (p. ${c.page_number})
+              📄 <strong>${escapeHtml(c.doc_name)}</strong> (p. ${c.page_number})
             </div>
           `).join('') +
           '</div>';
@@ -625,7 +657,7 @@
         debugHtml = `
           <div class="debug-toggle" onclick="toggleDebug(this)">▶ Retrieval Debug (${m.citations ? m.citations.length : 0} chunks retrieved)</div>
           <div class="debug-details">
-<strong>BM25 Scores:</strong> ${scoresStr}
+<strong>Retrieval scores:</strong> ${scoresStr}
 <strong>Timings (ms):</strong>
 ${timingStr}
 <strong>Retrieved IDs:</strong>
@@ -648,7 +680,7 @@ ${(m.debug.retrieved_chunks || []).join('\n')}
 
     function escapeHtml(text) {
       const d = document.createElement('div');
-      d.innerText = text;
+      d.textContent = text;
       return d.innerHTML;
     }
 
@@ -692,7 +724,11 @@ ${(m.debug.retrieved_chunks || []).join('\n')}
     // Asking Questions
     async function handleSend() {
       const query = queryInput.value.trim();
-      if (!query || !currentConvId) return;
+      if (!query || !currentConvId || sendBtn.disabled) return;
+      const convId = currentConvId;
+      const sourceId = sourceFilter.value;
+      const version = ++messageVersion;
+      chatMessages.querySelector('.empty-state')?.remove();
 
       queryInput.value = '';
       sendBtn.disabled = true;
@@ -706,16 +742,19 @@ ${(m.debug.retrieved_chunks || []).join('\n')}
         const res = await fetch(`/conversations/${currentConvId}/messages`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content: query })
+          body: JSON.stringify({ content: query, doc_ids: sourceId ? [sourceId] : null })
         });
         if (!res.ok) {
           const err = await res.json();
           throw new Error(err.detail || 'Query failed');
         }
         const asstMsg = await res.json();
+        if (convId !== currentConvId) return;
+        if (version !== messageVersion) return await loadMessages();
         renderMessage(asstMsg);
         chatMessages.scrollTop = chatMessages.scrollHeight;
       } catch (e) {
+        if (convId === currentConvId && !queryInput.value) queryInput.value = query;
         showToast(`Error: ${e.message}`, 'error');
       } finally {
         sendBtn.disabled = false;
