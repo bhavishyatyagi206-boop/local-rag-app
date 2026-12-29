@@ -119,11 +119,31 @@ Or using pytest directly:
 
 ## Running the Retrieval Evaluation Benchmark
 
-To compute **Recall@k**, **MRR (Mean Reciprocal Rank)**, **Citation Validity**, and **No-Answer Precision** across configurations:
+Run from the repository root with the bundled sample documents and 22 questions.
 
 ```bash
 .venv/bin/python -m eval.run
 ```
+
+### Local hash collision regression
+
+On baseline `d10aedc`, question 20 about the 1998 World Cup cited the Mars PDF on page 2.
+Different words can map to the same vector bucket. The 64-dimensional hashing provider
+now reranks only passages with a positive BM25 score. Ollama can still retrieve synonyms
+without shared words.
+
+| Same sample questions | Correct abstentions | Correct document and page at rank 1 |
+| --- | --- | --- |
+| BM25 before and after | 6/6 | 16/16 |
+| Hash hybrid before | 5/6 | 16/16 |
+| Hash hybrid after | 6/6 | 16/16 |
+
+The harness labels the abstention rate “No-Answer Prec”. Its excerpt validity check
+remains at 55.56% in both modes, so a correct page does not guarantee a matching quote.
+These are development cases using local extractive answers and simulated embeddings.
+No model weights were trained or live inference tested. Run
+`python -m pytest -q tests/test_hybrid.py` to replay the failure and a separate
+synthetic collision with a restricted document selection.
 
 ---
 

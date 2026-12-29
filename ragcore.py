@@ -521,6 +521,13 @@ class KnowledgeBase:
         if not self.embedding_provider:
             return bm25_scored[:top_k]
 
+        # Token hashing can collide even for unrelated words. Use it only
+        # to rerank lexical matches. Semantic providers can add new matches.
+        if isinstance(self.embedding_provider, DeterministicLocalEmbeddingProvider):
+            candidate_chunks = [chunk for chunk, score in bm25_scored if score > 0]
+            if not candidate_chunks:
+                return []
+
         try:
             self.ensure_embeddings(candidate_chunks)
             query_vector = self.embedding_provider.embed_query(query)
