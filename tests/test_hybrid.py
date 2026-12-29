@@ -63,3 +63,27 @@ def test_hybrid_rrf_and_model_change_reindexing():
     res_b = kb.retrieve("dilution refrigerators qubits", top_k=2)
     assert len(res_b) >= 1
     assert res_b[0][0].doc_id == "doc1"
+
+
+def test_hash_collision_cannot_supply_evidence():
+    from pathlib import Path
+    from eval.run import build_evaluation_kb
+
+    kb, _ = build_evaluation_kb(Path(__file__).resolve().parents[1] / "sample_docs")
+    kb.set_embedding_provider(DeterministicLocalEmbeddingProvider(dim=64))
+    result = kb.ask("Who won the FIFA World Cup in 1998?")
+    assert result["status"] == "no_relevant_context"
+    assert result["citations"] == []
+
+
+def test_hash_collision_does_not_displace_or_join_real_matches():
+    kb = KnowledgeBase()
+    # Force an identical projection for distinct terms with a one-bucket index.
+    provider = DeterministicLocalEmbeddingProvider(dim=1)
+    unrelated, query = "library", "ocean"
+    assert provider.embed_query(unrelated) == provider.embed_query(query)
+    kb.add_document("a", "other.txt", [(1, unrelated)])
+    kb.add_document("b", "answer.txt", [(4, query)])
+    kb.set_embedding_provider(provider)
+    assert [c.doc_id for c, _ in kb.retrieve(query)] == ["b"]
+    assert kb.retrieve(query, doc_ids=["a"]) == []
