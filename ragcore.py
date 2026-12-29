@@ -4,6 +4,8 @@ Core RAG Engine: Extraction, Chunking, BM25 / Vector Hybrid Retrieval, and Extra
 
 from __future__ import annotations
 import math
+import logging
+import unicodedata
 import os
 import re
 import uuid
@@ -75,8 +77,31 @@ STOP_WORDS = {
 
 
 def _tokenize(text: str) -> List[str]:
-    """Lowercase alphanumeric tokenization."""
-    return re.findall(r"\b[a-zA-Z0-9_]+\b", text.lower())
+    """Keep Unicode letters and their combining marks together."""
+    tokens = []
+    word = []
+    for char in unicodedata.normalize("NFC", text.casefold()):
+        if char.isalnum() or char == "_" or (word and unicodedata.category(char).startswith("M")):
+            word.append(char)
+        elif word:
+            tokens.append("".join(word))
+            word.clear()
+    if word:
+        tokens.append("".join(word))
+    return tokens
+
+
+def evidence_excerpt(text: str, query: str, limit: int = 280) -> str:
+    """Center the preview on the sentence with the most matching terms."""
+    terms = set(_tokenize(query)) - STOP_WORDS
+    best, offset = 0, 0
+    for sentence in re.finditer(r"[^.!?।\n]+", text):
+        hits = len(terms.intersection(_tokenize(sentence.group())))
+        if hits > best:
+            best, offset = hits, sentence.start()
+    start = min(max(0, offset - 25), max(0, len(text) - limit))
+    end = start + limit
+    return ("…" if start else "") + text[start:end].strip() + ("…" if end < len(text) else "")
 
 
 def extract(file_path: Union[str, Path], filename: Optional[str] = None) -> List[Tuple[int, str]]:
@@ -209,7 +234,8 @@ def chunk_text(
         ]
 
     chunks: List[Chunk] = []
-    step = max(1, chunk_size - overlap)
+    if chunk_size <= 0 or not 0 <= overlap < chunk_size:
+        raise ValueError("Expected 0 <= overlap < chunk_size")
     idx = start_chunk_idx
 
     start = 0
@@ -240,7 +266,8 @@ def chunk_text(
 
         if end >= len(cleaned):
             break
-        start += step
+        # A paragraph break can shorten the window. Never skip the gap.
+        start = end - min(overlap, (end - start) // 2)
 
     return chunks
 
@@ -376,11 +403,12 @@ class DeterministicLocalEmbeddingProvider(EmbeddingProvider):
 
 
 def cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
-    """Compute cosine similarity between two unit vectors."""
+    """Compute cosine similarity including unnormalized model output."""
     if not vec_a or not vec_b or len(vec_a) != len(vec_b):
         return 0.0
     dot = sum(a * b for a, b in zip(vec_a, vec_b))
-    return max(-1.0, min(1.0, dot))
+    norm = math.hypot(*vec_a) * math.hypot(*vec_b)
+    return max(-1.0, min(1.0, dot / norm)) if norm else 0.0
 
 
 class KnowledgeBase:
@@ -448,19 +476,21 @@ class KnowledgeBase:
         if provider:
             self.ensure_embeddings()
 
-    def ensure_embeddings(self) -> None:
-        """Re-embed chunks if embedding model changed or embeddings are missing."""
-        if not self.embedding_provider or not self.chunks:
+    def ensure_embeddings(self, chunks: Optional[List[Chunk]] = None) -> None:
+        """Only embed missing or stale chunks in the requested scope."""
+        provider = self.embedding_provider
+        if not provider:
             return
-
-        target_model = self.embedding_provider.name
-        needs_reembed = any(c.embedding is None or c.embedding_model != target_model for c in self.chunks)
-        if needs_reembed:
-            texts = [c.text for c in self.chunks]
-            vectors = self.embedding_provider.embed_texts(texts)
-            for chunk, vec in zip(self.chunks, vectors):
-                chunk.embedding = vec
-                chunk.embedding_model = target_model
+        scope = self.chunks if chunks is None else chunks
+        pending = [c for c in scope if not c.embedding or c.embedding_model != provider.name]
+        if not pending:
+            return
+        vectors = provider.embed_texts([c.text for c in pending])
+        if len(vectors) != len(pending) or any(not v for v in vectors):
+            raise ValueError("Incomplete embedding response")
+        for chunk, vector in zip(pending, vectors):
+            chunk.embedding = vector
+            chunk.embedding_model = provider.name
 
     def retrieve(
         self,
@@ -487,54 +517,29 @@ class KnowledgeBase:
             if allowed_docs is None or chunk.doc_id in allowed_docs:
                 bm25_scored.append((chunk, float(score)))
 
-        # If no dense embedding provider, return BM25 results
+        bm25_scored.sort(key=lambda item: item[1], reverse=True)
         if not self.embedding_provider:
-            bm25_scored.sort(key=lambda x: x[1], reverse=True)
             return bm25_scored[:top_k]
 
-        # 2. Hybrid Dense + Sparse via Reciprocal Rank Fusion (RRF)
-        self.ensure_embeddings()
         try:
-            q_vec = self.embedding_provider.embed_query(query)
-        except Exception:
-            # Fallback to BM25 if embedding provider fails
-            bm25_scored.sort(key=lambda x: x[1], reverse=True)
+            self.ensure_embeddings(candidate_chunks)
+            query_vector = self.embedding_provider.embed_query(query)
+            dense = [(c, cosine_similarity(query_vector, c.embedding)) for c in candidate_chunks]
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Embedding unavailable (%s), using BM25", type(exc).__name__)
             return bm25_scored[:top_k]
 
-        # Rank BM25
-        bm25_scored.sort(key=lambda x: x[1], reverse=True)
-        bm25_rank_map = {chunk.id: rank for rank, (chunk, score) in enumerate(bm25_scored, start=1)}
+        # Award a rank only to passages supported by that retrieval method.
+        dense.sort(key=lambda item: item[1], reverse=True)
+        scores: Dict[str, float] = {}
+        for ranked, threshold in ((bm25_scored, 0.0), (dense, 0.35)):
+            for rank, (chunk, score) in enumerate(ranked, start=1):
+                if score <= 0 or score < threshold:
+                    break
+                scores[chunk.id] = scores.get(chunk.id, 0.0) + 1.0 / (60 + rank)
 
-        # Rank Dense
-        dense_scored: List[Tuple[Chunk, float]] = []
-        for chunk in candidate_chunks:
-            if chunk.embedding and chunk.embedding_model == self.embedding_provider.name:
-                sim = cosine_similarity(q_vec, chunk.embedding)
-            else:
-                sim = 0.0
-            dense_scored.append((chunk, sim))
-
-        dense_scored.sort(key=lambda x: x[1], reverse=True)
-        dense_rank_map = {chunk.id: rank for rank, (chunk, _) in enumerate(dense_scored, start=1)}
-
-        # Fuse with Reciprocal Rank Fusion (RRF) formula: 1 / (60 + rank)
-        fused: List[Tuple[Chunk, float]] = []
-        k_const = 60
-        for chunk in candidate_chunks:
-            bm25_rank = bm25_rank_map.get(chunk.id, len(candidate_chunks) + 1)
-            dense_rank = dense_rank_map.get(chunk.id, len(candidate_chunks) + 1)
-            
-            bm25_score = next((s for c, s in bm25_scored if c.id == chunk.id), 0.0)
-            dense_sim = next((s for c, s in dense_scored if c.id == chunk.id), 0.0)
-
-            # If neither signal shows relevance, skip
-            if bm25_score <= 0.0 and dense_sim < 0.35:
-                continue
-
-            rrf_score = (1.0 / (k_const + bm25_rank)) + (1.0 / (k_const + dense_rank))
-            fused.append((chunk, float(rrf_score)))
-
-        fused.sort(key=lambda x: x[1], reverse=True)
+        fused = [(c, scores[c.id]) for c in candidate_chunks if c.id in scores]
+        fused.sort(key=lambda item: item[1], reverse=True)
         return fused[:top_k]
 
     def ask(
@@ -587,7 +592,7 @@ class KnowledgeBase:
             if chunk.id in seen_chunks:
                 continue
             seen_chunks.add(chunk.id)
-            excerpt = chunk.text[:250].strip() + ("..." if len(chunk.text) > 250 else "")
+            excerpt = evidence_excerpt(chunk.text, query, 250)
             citations.append({
                 "chunk_id": chunk.id,
                 "doc_id": chunk.doc_id,
