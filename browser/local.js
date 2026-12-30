@@ -250,7 +250,12 @@ async function api(path, method = "GET", data) {
     model = "BM25";
   const math = data.mode !== "documents" && calculation(data.content);
   const instant = data.mode === "chat" && studyAnswer(data.content);
-  if (instant) {
+  const fact = data.mode !== "documents" && capitalAnswer(data.content);
+  if (fact && data.mode === "chat") {
+    result.answer = fact;
+    provider = "fact";
+    model = "Offline geography";
+  } else if (instant) {
     result.answer = instant;
     provider = instant.startsWith("**") ? "study" : "greeting";
     model = provider === "study" ? "Local reference" : "Greeting";
@@ -266,7 +271,11 @@ async function api(path, method = "GET", data) {
       result = await answer(data.content, docs);
       if (result.debug.fallback) model = "Keyword fallback";
     }
-    if (
+    if (fact && !result.citations.length) {
+      result.answer = fact;
+      provider = "fact";
+      model = "Offline geography";
+    } else if (
       data.mode !== "documents" &&
       (!result.citations.length || brain.ready || brain.loading || (await brain.cached()))
     ) {

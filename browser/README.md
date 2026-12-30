@@ -18,6 +18,8 @@ Open [localhost](http://127.0.0.1:8080). The bundled index.html is also ready to
 
 ## Demo
 
+- Ask “What is the capital of India?” or “भारत की राजधानी क्या है?” Chat answers supported capital questions for 20 countries offline. The original question previously required model startup. Now the routing test verifies zero model calls. In Chat, a pending local answer can appear above the composer while a slower request finishes. History still follows submission order.
+
 - Ask “API क्या है?” or “Explain binary search” in Chat. A narrow lookup returns labelled bilingual study notes for 12 concepts. Arithmetic uses a separate parser.
 - Switch to Documents and ask “What does BFS use?” Open the citation for Algorithms.txt page 2. The worker uses Pyodide to run the bundled snapshot of ragcore.py with BM25. Local keyword search is available if the worker fails.
 - Ask “What is the capital of Italy?” and immediately send “What country is that city in?” and “15% of 240”. Watch the waiting count and check the order of the replies. Chat automatically fetches Qwen2.5 from Hugging Face on first use if needed (491 MB by default, 1.12 GB for a previously selected large model). Auto can include matching document excerpts.

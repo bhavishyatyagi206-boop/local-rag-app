@@ -638,6 +638,7 @@
           <p>Ask a question, explore your notes or solve a problem.</p>
         </div>
         <div id="error" role="alert" hidden></div>
+        <div id="quickReply" role="status" hidden style="max-height:18vh;overflow:auto;padding:10px 16px;margin-bottom:8px;background:var(--hint);border-radius:14px"></div>
         <form id="composer">
           <textarea id="input" rows="1" placeholder="Message B ai…" aria-label="Message B ai"></textarea>
           <div class="row">
@@ -784,6 +785,17 @@
           : mode === "auto" ? "Uses matching files first, then general knowledge."
           : "On-device AI · Verify important answers";
         if (sessionOnly) $("hint").textContent = "Session only · Changes will disappear on reload. " + $("hint").textContent;
+        // Show the latest deterministic answer now, but commit all turns in order.
+        const preview = $("quickReply");
+        const pending = queued.findLast(job => job.id === chat && job.preview);
+        preview.hidden = !pending;
+        preview.replaceChildren();
+        if (pending) {
+          preview.append(el("small", "Quick answer · Waiting to save in chat"));
+          const body = el("div");
+          markdown(body, pending.preview);
+          preview.append(body);
+        }
         $("stop").hidden = !sending || active?.id !== chat || mode === "documents";
         $("send").hidden = sending && !input.value.trim();
         $("send").title = sending ? "Queue next message" : "Send message";
@@ -810,7 +822,7 @@
           const text = input.value.trim();
           if (ticket !== version || sending || chat || $("mode").value !== "chat" ||
               !brain.ready || text.length < 6 || text.length > 96 ||
-              calculation(text) || studyAnswer(text)) return;
+              calculation(text) || studyAnswer(text) || capitalAnswer(text)) return;
           brain.prepareDraft(text);
         }, 650);
       };
@@ -1126,7 +1138,7 @@
         const label = el("div", "", "byline row");
         label.innerHTML = logo;
         const type =
-          m.debug?.provider === "study" ? "Built-in study notes" : m.debug?.provider === "greeting" ? "Local greeting" : m.debug?.provider === "calculator"
+          m.debug?.provider === "fact" ? "Offline geography" : m.debug?.provider === "study" ? "Built-in study notes" : m.debug?.provider === "greeting" ? "Local greeting" : m.debug?.provider === "calculator"
             ? "Calculator"
             : m.debug?.provider === "extractive"
               ? "Document search"
@@ -1186,7 +1198,9 @@
           historyList();
         }
         const doc_ids = mode !== "chat" && $("source").value ? [$("source").value] : null;
-        queued.push({ id: chat, content, mode, doc_ids });
+        const preview = sending && mode === "chat" &&
+          (capitalAnswer(content) || calculation(content) || studyAnswer(content));
+        queued.push({ id: chat, content, mode, doc_ids, preview });
         input.value = "";
         error();
         sync();

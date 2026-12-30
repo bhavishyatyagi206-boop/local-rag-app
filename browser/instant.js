@@ -31,3 +31,48 @@ const studyAnswer = (() => {
     return "**"+title+"**\n"+(hindi ? hi : en)+cost;
   };
 })();
+
+// A small offline gazetteer for unambiguous, present-day capital questions.
+// Require a complete match so historical, financial and multi-part questions
+// still go to the model. Aliases share one canonical country and answer.
+const capitalAnswer = (() => {
+  const countries = new Map();
+  for (const row of [
+    ["India|Bharat|Hindustan|भारत|इंडिया|हिंदुस्तान", "New Delhi", "भारत", "नई दिल्ली"],
+    ["Nepal|नेपाल", "Kathmandu", "नेपाल", "काठमांडू"],
+    ["Pakistan|पाकिस्तान", "Islamabad", "पाकिस्तान", "इस्लामाबाद"],
+    ["Bangladesh|बांग्लादेश", "Dhaka", "बांग्लादेश", "ढाका"],
+    ["Bhutan|भूटान", "Thimphu", "भूटान", "थिम्फू"],
+    ["China|चीन", "Beijing", "चीन", "बीजिंग"],
+    ["Japan|जापान", "Tokyo", "जापान", "टोक्यो"],
+    ["France|फ्रांस|फ़्रांस", "Paris", "फ्रांस", "पेरिस"],
+    ["Italy|इटली", "Rome", "इटली", "रोम"],
+    ["Germany|जर्मनी", "Berlin", "जर्मनी", "बर्लिन"],
+    ["Spain|स्पेन", "Madrid", "स्पेन", "मैड्रिड"],
+    ["Russia|रूस", "Moscow", "रूस", "मॉस्को"],
+    ["Australia|ऑस्ट्रेलिया", "Canberra", "ऑस्ट्रेलिया", "कैनबरा"],
+    ["Canada|कनाडा", "Ottawa", "कनाडा", "ओटावा"],
+    ["Brazil|ब्राज़ील|ब्राजील", "Brasília", "ब्राज़ील", "ब्रासीलिया"],
+    ["the United Kingdom|United Kingdom|UK|ब्रिटेन", "London", "ब्रिटेन", "लंदन"],
+    ["the United States|the United States of America|United States|United States of America|USA|the USA|US|the US|अमेरिका", "Washington, D.C.", "अमेरिका", "वॉशिंगटन डीसी"],
+    ["the United Arab Emirates|United Arab Emirates|UAE|the UAE|यूएई", "Abu Dhabi", "यूएई", "अबू धाबी"],
+    ["South Korea|दक्षिण कोरिया", "Seoul", "दक्षिण कोरिया", "सियोल"],
+    ["New Zealand|न्यूजीलैंड", "Wellington", "न्यूजीलैंड", "वेलिंगटन"]
+  ]) {
+    const names = row[0].split("|");
+    for (const name of names) countries.set(name.toLowerCase(), [names[0], ...row.slice(1)]);
+  }
+  return input => {
+    const q = input.toLowerCase().replace(/’/g,"'").replace(/\s+/g," ").trim()
+      .replace(/[?!.।]+$/u,"").trim();
+    const match = q.match(/^(?:(?:what is|what's|which is|name|tell me|can you tell me) )?(?:the )?capital(?: city)? of (.+)$/)
+      || q.match(/^(?:(?:what is|what's) )?(.+)'s capital(?: city)?$/)
+      || q.match(/^(.+?) (?:ki|ka|की|का) (?:rajdhani|raajdhani|राजधानी|capital)(?: (?:kya hai|kya h|kaun si hai|क्या है|कौन सी है))?$/);
+    const hit = match && countries.get(match[1]);
+    if (!hit) return null;
+    const [country, city, hindiCountry, hindiCity] = hit;
+    if (/[\u0900-\u097f]/.test(q)) return hindiCountry + " की राजधानी **" + hindiCity + "** है।";
+    if (/ (ki|ka) /.test(q)) return country + " ki rajdhani **" + city + "** hai.";
+    return "The capital of " + country + " is **" + city + "**.";
+  };
+})();

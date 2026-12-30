@@ -51,7 +51,9 @@ vm.runInNewContext(source+ `
   const post=value=>{input.value=value;return send()};
   const tasks=Array.from({length:20},(_,i)=>post("Compute topic number "+i));
   const id=chat;
-  assert.equal(queued.length,19);
+  tasks.push(post("What is the capital of India?"));
+  assert.match(queued.at(-1).preview,/New Delhi/);
+  assert.equal(queued.length,20);
   assert.equal(input.value,"");
   chat="";
   tasks.push(post("1+2"));
@@ -62,7 +64,8 @@ vm.runInNewContext(source+ `
   assert.equal(queued.length,0);
   assert(sessionOnly);
   const first=chats.find(c=>c.id===id);
-  assert.equal(first.messages.length,40);
+  assert.equal(first.messages.length,42);
+  assert.equal(first.messages[41].debug.provider,"fact");
   for(let i=0;i<20;i++){
     assert.equal(first.messages[i*2].content,"Compute topic number "+i);
     assert.equal(first.messages[i*2+1].content,"Result "+i);

@@ -705,6 +705,7 @@ main.fresh .dock{padding-bottom:12px}
           <p>Ask a question, explore your notes or solve a problem.</p>
         </div>
         <div id="error" role="alert" hidden></div>
+        <div id="quickReply" role="status" hidden style="max-height:18vh;overflow:auto;padding:10px 16px;margin-bottom:8px;background:var(--hint);border-radius:14px"></div>
         <form id="composer">
           <textarea id="input" rows="1" placeholder="Message B ai…" aria-label="Message B ai"></textarea>
           <div class="row">
@@ -774,6 +775,51 @@ const studyAnswer = (() => {
     const cost = time ? "\n\n**"+(hindi ? "समय जटिलता" : "Worst-case time")+"**  "+time+
       (time.includes("V") ? (hindi ? " (एडजेसेंसी लिस्ट में V शीर्ष और E किनारे)" : " with adjacency lists, V vertices and E edges.") : "") : "";
     return "**"+title+"**\n"+(hindi ? hi : en)+cost;
+  };
+})();
+
+// A small offline gazetteer for unambiguous, present-day capital questions.
+// Require a complete match so historical, financial and multi-part questions
+// still go to the model. Aliases share one canonical country and answer.
+const capitalAnswer = (() => {
+  const countries = new Map();
+  for (const row of [
+    ["India|Bharat|Hindustan|भारत|इंडिया|हिंदुस्तान", "New Delhi", "भारत", "नई दिल्ली"],
+    ["Nepal|नेपाल", "Kathmandu", "नेपाल", "काठमांडू"],
+    ["Pakistan|पाकिस्तान", "Islamabad", "पाकिस्तान", "इस्लामाबाद"],
+    ["Bangladesh|बांग्लादेश", "Dhaka", "बांग्लादेश", "ढाका"],
+    ["Bhutan|भूटान", "Thimphu", "भूटान", "थिम्फू"],
+    ["China|चीन", "Beijing", "चीन", "बीजिंग"],
+    ["Japan|जापान", "Tokyo", "जापान", "टोक्यो"],
+    ["France|फ्रांस|फ़्रांस", "Paris", "फ्रांस", "पेरिस"],
+    ["Italy|इटली", "Rome", "इटली", "रोम"],
+    ["Germany|जर्मनी", "Berlin", "जर्मनी", "बर्लिन"],
+    ["Spain|स्पेन", "Madrid", "स्पेन", "मैड्रिड"],
+    ["Russia|रूस", "Moscow", "रूस", "मॉस्को"],
+    ["Australia|ऑस्ट्रेलिया", "Canberra", "ऑस्ट्रेलिया", "कैनबरा"],
+    ["Canada|कनाडा", "Ottawa", "कनाडा", "ओटावा"],
+    ["Brazil|ब्राज़ील|ब्राजील", "Brasília", "ब्राज़ील", "ब्रासीलिया"],
+    ["the United Kingdom|United Kingdom|UK|ब्रिटेन", "London", "ब्रिटेन", "लंदन"],
+    ["the United States|the United States of America|United States|United States of America|USA|the USA|US|the US|अमेरिका", "Washington, D.C.", "अमेरिका", "वॉशिंगटन डीसी"],
+    ["the United Arab Emirates|United Arab Emirates|UAE|the UAE|यूएई", "Abu Dhabi", "यूएई", "अबू धाबी"],
+    ["South Korea|दक्षिण कोरिया", "Seoul", "दक्षिण कोरिया", "सियोल"],
+    ["New Zealand|न्यूजीलैंड", "Wellington", "न्यूजीलैंड", "वेलिंगटन"]
+  ]) {
+    const names = row[0].split("|");
+    for (const name of names) countries.set(name.toLowerCase(), [names[0], ...row.slice(1)]);
+  }
+  return input => {
+    const q = input.toLowerCase().replace(/’/g,"'").replace(/\s+/g," ").trim()
+      .replace(/[?!.।]+$/u,"").trim();
+    const match = q.match(/^(?:(?:what is|what's|which is|name|tell me|can you tell me) )?(?:the )?capital(?: city)? of (.+)$/)
+      || q.match(/^(?:(?:what is|what's) )?(.+)'s capital(?: city)?$/)
+      || q.match(/^(.+?) (?:ki|ka|की|का) (?:rajdhani|raajdhani|राजधानी|capital)(?: (?:kya hai|kya h|kaun si hai|क्या है|कौन सी है))?$/);
+    const hit = match && countries.get(match[1]);
+    if (!hit) return null;
+    const [country, city, hindiCountry, hindiCity] = hit;
+    if (/[\u0900-\u097f]/.test(q)) return hindiCountry + " की राजधानी **" + hindiCity + "** है।";
+    if (/ (ki|ka) /.test(q)) return country + " ki rajdhani **" + city + "** hai.";
+    return "The capital of " + country + " is **" + city + "**.";
   };
 })();
 </script>
@@ -1366,7 +1412,12 @@ async function api(path, method = "GET", data) {
     model = "BM25";
   const math = data.mode !== "documents" && calculation(data.content);
   const instant = data.mode === "chat" && studyAnswer(data.content);
-  if (instant) {
+  const fact = data.mode !== "documents" && capitalAnswer(data.content);
+  if (fact && data.mode === "chat") {
+    result.answer = fact;
+    provider = "fact";
+    model = "Offline geography";
+  } else if (instant) {
     result.answer = instant;
     provider = instant.startsWith("**") ? "study" : "greeting";
     model = provider === "study" ? "Local reference" : "Greeting";
@@ -1382,7 +1433,11 @@ async function api(path, method = "GET", data) {
       result = await answer(data.content, docs);
       if (result.debug.fallback) model = "Keyword fallback";
     }
-    if (
+    if (fact && !result.citations.length) {
+      result.answer = fact;
+      provider = "fact";
+      model = "Offline geography";
+    } else if (
       data.mode !== "documents" &&
       (!result.citations.length || brain.ready || brain.loading || (await brain.cached()))
     ) {
@@ -1526,6 +1581,17 @@ async function api(path, method = "GET", data) {
           : mode === "auto" ? "Uses matching files first, then general knowledge."
           : "On-device AI · Verify important answers";
         if (sessionOnly) $("hint").textContent = "Session only · Changes will disappear on reload. " + $("hint").textContent;
+        // Show the latest deterministic answer now, but commit all turns in order.
+        const preview = $("quickReply");
+        const pending = queued.findLast(job => job.id === chat && job.preview);
+        preview.hidden = !pending;
+        preview.replaceChildren();
+        if (pending) {
+          preview.append(el("small", "Quick answer · Waiting to save in chat"));
+          const body = el("div");
+          markdown(body, pending.preview);
+          preview.append(body);
+        }
         $("stop").hidden = !sending || active?.id !== chat || mode === "documents";
         $("send").hidden = sending && !input.value.trim();
         $("send").title = sending ? "Queue next message" : "Send message";
@@ -1552,7 +1618,7 @@ async function api(path, method = "GET", data) {
           const text = input.value.trim();
           if (ticket !== version || sending || chat || $("mode").value !== "chat" ||
               !brain.ready || text.length < 6 || text.length > 96 ||
-              calculation(text) || studyAnswer(text)) return;
+              calculation(text) || studyAnswer(text) || capitalAnswer(text)) return;
           brain.prepareDraft(text);
         }, 650);
       };
@@ -1868,7 +1934,7 @@ async function api(path, method = "GET", data) {
         const label = el("div", "", "byline row");
         label.innerHTML = logo;
         const type =
-          m.debug?.provider === "study" ? "Built-in study notes" : m.debug?.provider === "greeting" ? "Local greeting" : m.debug?.provider === "calculator"
+          m.debug?.provider === "fact" ? "Offline geography" : m.debug?.provider === "study" ? "Built-in study notes" : m.debug?.provider === "greeting" ? "Local greeting" : m.debug?.provider === "calculator"
             ? "Calculator"
             : m.debug?.provider === "extractive"
               ? "Document search"
@@ -1928,7 +1994,9 @@ async function api(path, method = "GET", data) {
           historyList();
         }
         const doc_ids = mode !== "chat" && $("source").value ? [$("source").value] : null;
-        queued.push({ id: chat, content, mode, doc_ids });
+        const preview = sending && mode === "chat" &&
+          (capitalAnswer(content) || calculation(content) || studyAnswer(content));
+        queued.push({ id: chat, content, mode, doc_ids, preview });
         input.value = "";
         error();
         sync();
