@@ -1,6 +1,10 @@
 const uid = () => crypto.randomUUID();
 const key = "bai-v1";
-const store = JSON.parse(localStorage.getItem(key) || "null") || {
+let sessionOnly = false;
+let savedWorkspace;
+try { savedWorkspace = JSON.parse(localStorage.getItem(key) || "null"); }
+catch { sessionOnly = true; }
+const store = savedWorkspace || {
   workspaces: [{ id: "start", name: "My workspace" }],
   chats: [],
   docs: [
@@ -20,9 +24,11 @@ const store = JSON.parse(localStorage.getItem(key) || "null") || {
   ],
 };
 function save() {
+  if (sessionOnly) return;
   try {
     localStorage.setItem(key, JSON.stringify(store));
-  } catch {
+  } catch (err) {
+    if (err.name === "SecurityError") { sessionOnly = true; return; }
     throw Error("Browser storage is full. Remove a document or try a smaller file.");
   }
 }
@@ -259,7 +265,7 @@ async function api(path, method = "GET", data) {
     }
     if (
       data.mode !== "documents" &&
-      (brain.ready || (await brain.cached()) || !result.citations.length)
+      (!result.citations.length || brain.ready || brain.loading || (await brain.cached()))
     ) {
       try {
         result.answer = await brain.generate(history, data.content, result.citations, (text, generated) => {

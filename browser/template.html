@@ -636,7 +636,6 @@
           <img src="bloom.svg" class="bloom" alt="" />
           <h1>How can I <em>help you?</em></h1>
           <p>Ask a question, explore your notes or solve a problem.</p>
-          <button id="enable">Enable AI chat</button>
         </div>
         <div id="error" role="alert" hidden></div>
         <form id="composer">
@@ -761,9 +760,10 @@
       $("closeSide").onclick = $("veil").onclick = closeSide;
       $("toggle").onclick = () =>
         document.body.classList.toggle(matchMedia("(max-width:760px)").matches ? "open" : "fold");
-      document.documentElement.classList.toggle("dark", localStorage.groveTheme === "dark");
+      try { document.documentElement.classList.toggle("dark", localStorage.groveTheme === "dark"); } catch {}
       $("theme").onclick = () => {
-        localStorage.groveTheme = document.documentElement.classList.toggle("dark") ? "dark" : "light";
+        const theme = document.documentElement.classList.toggle("dark") ? "dark" : "light";
+        try { localStorage.groveTheme = theme; } catch {}
       };
       function sync() {
         const mode = $("mode").value;
@@ -775,21 +775,27 @@
             "clip",
           ),
         );
-        $("enable").hidden = brain.ready || mode === "documents";
-        $("enable").textContent = brain.loading ? "Loading model…" : "Enable AI chat";
+
         $("source").hidden = mode === "chat" || !docs.length;
+        const downloadHint = "General chat loads " + brain.name() + " automatically · " + brain.info()[1] + " if not saved";
         $("hint").textContent = {
-          auto: "Uses matching files first. AI can add general knowledge when enabled.",
+          auto: brain.ready ? "Uses matching files first, then general knowledge." : "Files first. " + downloadHint,
           chat: brain.ready
             ? (brain.status.includes("session only") ? "Model available for this session only · Verify important answers" : "On-device AI · Verify important answers")
-            : "Try a CS definition or a calculation. Enable AI for open-ended questions.",
+            : downloadHint,
           documents: "Searches only your files · Open a citation to check the source.",
         }[mode];
+        if (sessionOnly) $("hint").textContent = "Session only · Changes will disappear on reload. " + $("hint").textContent;
         $("stop").hidden = !sending || mode === "documents";
-        $("send").hidden = sending && mode !== "documents";
+        $("send").hidden = sending && !input.value.trim();
+        $("send").title = sending ? "Queue next message" : "Send message";
+        $("send").setAttribute("aria-label", $("send").title);
+        if (sending && input.value.trim()) $("hint").textContent = queued
+          ? "Queued for this chat. Edit to cancel."
+          : "Press Enter to queue your next message.";
         $("mode").disabled = sending;
         $("source").disabled = sending;
-        $("send").disabled = !kb || sending || uploading || !input.value.trim();
+        $("send").disabled = !kb || !!queued || uploading || !input.value.trim();
         input.style.height = "auto";
         input.style.height = Math.min(165, input.scrollHeight) + "px";
       }
@@ -799,8 +805,9 @@
         sync();
       };
       document.addEventListener("bai-storage", sync);
-      let draftTimer;
+      let draftTimer, queued = null;
       input.oninput = () => {
+        queued = null;
         sync();
         clearTimeout(draftTimer);
         const ticket = version;
@@ -812,8 +819,8 @@
           brain.prepareDraft(text);
         }, 650);
       };
-      $("stop").onclick = () => brain.stop();
-      $("settings").onclick = $("enable").onclick = $("model").onclick = () => showSettings(false);
+      $("stop").onclick = () => { queued = null; brain.stop(); sync(); };
+      $("settings").onclick = $("model").onclick = () => showSettings(false);
       function showSettings(resume) {
         popup("On-device AI");
         const options = el("select");
@@ -854,8 +861,8 @@
             if (modal.open && $("modelState")) {
               modal.close();
               error();
-              if (resume && input.value.trim()) await send();
             }
+            if (resume && resume.version === version && resume.content === input.value.trim()) await send();
           } catch (e) {
             sync();
             showSettings(resume);
@@ -905,6 +912,8 @@
         );
       }
       function reset() {
+        queued = null;
+        $("mode").value = "chat";
         version++;
         chat = "";
         input.value = "";
@@ -992,6 +1001,7 @@
         $("scroll").scrollTop = $("scroll").scrollHeight;
       }
       async function openChat(id) {
+        queued = null;
         const ticket = ++version;
         const messages = await api("/conversations/" + id + "/messages");
         if (ticket !== version) return;
@@ -1003,7 +1013,7 @@
         main.classList.toggle("fresh", !messages.length);
         messages.forEach(render);
         const scope = messages.at(-1)?.debug?.scope;
-        $("mode").value = scope?.mode || "documents";
+        $("mode").value = scope?.mode || "chat";
         $("source").value = scope?.documents?.[0] || "";
         if ($("source").selectedIndex < 0) {
           $("source").value = "";
@@ -1261,22 +1271,15 @@
       async function send() {
         const content = input.value.trim(),
           mode = $("mode").value;
-        if (sending || uploading || !kb || !content) return;
-        if (brain.loading) {
-          showSettings(false);
+        if (uploading || !kb || !content) return;
+        if (sending) {
+          queued = { content, version, mode, source: $("source").value };
+          sync();
           return;
         }
         if (mode === "documents" && !docs.length) {
           error("Upload a document with the + button first.");
           return;
-        }
-        const originalVersion = version;
-        if (mode === "chat" && !calculation(content) && !studyAnswer(content) && !brain.ready) {
-          if (!(await brain.cached())) {
-            showSettings(true);
-            return;
-          }
-          if (sending || input.value.trim() !== content || version !== originalVersion) return;
         }
         const doc_ids = mode !== "chat" && $("source").value ? [$("source").value] : null;
         const ticket = version;
@@ -1294,10 +1297,11 @@
         busy.id = "busy";
         busy.role = "status";
         $("thread").append(busy);
-        const slow = setTimeout(() => {
-          if (busy.textContent === "Preparing answer…" || busy.textContent === "Thinking…")
-            busy.textContent = "Working locally… The first response can take a minute or more.";
-        }, 8500);
+        const started = performance.now();
+        const slow = setInterval(() => {
+          if (busy.textContent === "Preparing answer…" || busy.textContent.startsWith("Working locally…"))
+            busy.textContent = "Working locally… " + Math.round((performance.now()-started)/1000) + "s";
+        }, 3000);
         scrollDown();
         try {
           if (!chat) {
@@ -1325,11 +1329,12 @@
             scrollDown();
           } else if (chat === id) await openChat(id);
         } catch (e) {
+          queued = null;
           if (ticket === version) {
             question.remove();
             error(e.message);
             if (e.message.includes("AI settings"))
-              $("error").append(button("Enable AI", () => showSettings(true)));
+              $("error").append(button("Enable AI", () => showSettings({version, content})));
             if (!input.value) input.value = content;
             else
               $("error").append(
@@ -1341,11 +1346,17 @@
               );
           }
         } finally {
-          clearTimeout(slow);
+          clearInterval(slow);
           busy.remove();
           liveLabel.remove();
           sending = false;
+          const next = queued;
+          queued = null;
           sync();
+          if (next && next.version === version && next.mode === $("mode").value &&
+              next.source === $("source").value && next.content === input.value.trim()) {
+            queueMicrotask(() => run(send));
+          }
           if (ticket === version) {
             main.classList.toggle("fresh", !$("thread").childElementCount);
             scrollDown();

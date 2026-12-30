@@ -4,11 +4,12 @@ const brain = (() => {
     small: ["0.5B", "491 MB"],
     large: ["1.5B", "1.12 GB"],
   };
-  let choice = localStorage.baiModel === "large" ? "large" : "small",
+  let choice = "small",
     runtime,
     status = "",
     loading = false,
     control;
+  try { if (localStorage.baiModel === "large") choice = "large"; } catch {}
   const info = () => models[choice];
   const name = () => "Qwen2.5 " + info()[0];
   const url = () =>
@@ -51,7 +52,14 @@ const brain = (() => {
       return !!await cache.match(modelURL);
     }catch{return false}
   }
-  async function load(file, download = false) {
+  // Settings and chat share a single download and one WASM instance.
+  let opening;
+  function load(file, download = false) {
+    if (runtime) return Promise.resolve();
+    if (!opening) opening = initialize(file, download).finally(() => { opening = null; });
+    return opening;
+  }
+  async function initialize(file, download) {
     if (runtime) return;
     if (loading) throw Error("The model is still loading.");
     loading = true;
@@ -59,7 +67,9 @@ const brain = (() => {
     const signal = control.signal;
     let llm;
     try {
+      report("Checking this browser for " + name() + "…");
       const cache = file ? null : await cached();
+      signal.throwIfAborted();
       if (!file && !cache && !download) throw Error("Open AI settings to enable general chat.");
       const { Wllama } = await import("./wllama.mjs");
       let blob = file;
@@ -69,7 +79,12 @@ const brain = (() => {
       }
       if (!blob) {
         report("Connecting to Hugging Face…");
-        const res = await fetch(url(), { signal, credentials: "omit", referrerPolicy: "no-referrer" });
+        let res;
+        try {
+          res = await fetch(url(), { signal, credentials: "omit", referrerPolicy: "no-referrer" });
+        } catch {
+          throw Error("Could not reach the model download. Check your connection or choose a saved GGUF file in AI settings.");
+        }
         if (!res.ok) throw Error("Model download failed.");
         const reader = res.body.getReader(),
           parts = [];
@@ -92,13 +107,14 @@ const brain = (() => {
       llm = new Wllama({ "single-thread/wllama.wasm": new URL("wllama.wasm", location.href).href });
       await llm.loadModel([blob], { n_ctx: 3072, n_threads: 1, n_batch: 64 });
       signal.throwIfAborted();
-      // Precompute only the fixed chat prefix. Never include a previous conversation.
-      // Wllama retains the matching token prefix across useCache completions.
-      report("Preparing the first reply…");
-      await llm.createCompletion(chatPrefix() + "<|im_start|>user\n", { nPredict: 0, useCache: true });
-      signal.throwIfAborted();
+      // On demand, decode the question and prefix in a single batch.
+      if (file || !download) {
+        report("Preparing the first reply…");
+        await llm.createCompletion(chatPrefix() + "<|im_start|>user\n", { nPredict: 0, useCache: true });
+        signal.throwIfAborted();
+      }
       runtime = llm;
-      localStorage.baiModel = choice;
+      try { localStorage.baiModel = choice; } catch {}
       report(cache ? "Ready · Saved in this browser" : "Ready · Saving in background…");
       if (!cache) {
         // A slow disk must not block chat or overwrite another model's status.
@@ -127,7 +143,7 @@ const brain = (() => {
     if (runtime) { await preparing; await runtime.exit(); }
     runtime = null;
     choice = key;
-    localStorage.baiModel = choice;
+    try { localStorage.baiModel = choice; } catch {}
     report("");
   }
   const clean = (s) => String(s).replaceAll("<|", "‹|");
@@ -176,7 +192,13 @@ const brain = (() => {
     })().catch(() => {}).finally(() => { preparing = null; });
   }
   async function generate(history, q, refs, stream) {
-    if (!runtime) await load();
+    if (!runtime) {
+      try { await load(null, true); }
+      catch (e) {
+        if (e.message === "Download cancelled." || e.message.includes("AI settings")) throw e;
+        throw Error("Could not start " + name() + ". Retry or choose Quick or a saved GGUF in AI settings.");
+      }
+    }
     stream("Preparing answer…");
     control = new AbortController();
     try {
@@ -199,13 +221,19 @@ const brain = (() => {
         !/code|program|write|implement|solution|solve|example|detail|step|explain|essay|list|compare|python|java|c\+\+|विस्तार|समझा|कोड/i.test(q);
       const limit = brief ? 128 : 560;
       let count = 0;
-      const result = await runtime.createCompletion(prompt, {
+      const complete = useCache => runtime.createCompletion(prompt, {
         nPredict: limit,
         sampling: { temp: 0.25, top_p: 0.9, penalty_repeat: 1.08 },
-        useCache: true,
+        useCache,
         abortSignal: signal,
         onNewToken: (_t, _p, text) => { count++; stream(text, true); },
       });
+      let result = await complete(true);
+      if (!result.trim() && !signal.aborted) {
+        stream("Retrying with a fresh model context…");
+        count = 0;
+        result = await complete(false);
+      }
       if (!result.trim())
         throw Error(signal.aborted ? "Stopped." : "No response. Try rephrasing your question.");
       return result.trim() + (signal.aborted ? "\n\n[Stopped]" : count === limit ? "\n\n[Length limit reached. Ask for more detail.]" : "");
