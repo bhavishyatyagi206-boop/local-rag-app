@@ -138,12 +138,28 @@ without shared words.
 | Hash hybrid before | 5/6 | 16/16 |
 | Hash hybrid after | 6/6 | 16/16 |
 
-The harness labels the abstention rate “No-Answer Prec”. Its excerpt validity check
-remains at 55.56% in both modes, so a correct page does not guarantee a matching quote.
+The harness labels the abstention rate “No-Answer Prec”.
 These are development cases using local extractive answers and simulated embeddings.
 No model weights were trained or live inference tested. Run
 `python -m pytest -q tests/test_hybrid.py` to replay the failure and a separate
 synthetic collision with a restricted document selection.
+
+### Verbatim page citations
+
+Upload `sample_docs/sample.txt`, select Documents and ask “When does scheduled
+cluster maintenance occur?” Compare the citation with page 1. The preview keeps
+the original text around the match, including punctuation. The benchmark checks
+the entire nonblank quote on the cited page. Previously a matching 60-character
+prefix could hide an incorrect ending.
+
+On the same 22 questions, full quote matches rose from 10/18 on `c71e315` to
+18/18 for both BM25 and the simulated hash hybrid. All eight misses involved
+added ellipses. First-ranked pages stayed at 16/16 and abstentions at 6/6.
+An exact quote can still be irrelevant or incomplete. These checks measure
+source fidelity, not whether a generated answer is correct.
+
+Run `python -m eval.run` and `python -m pytest -q tests/test_citation_spans.py`.
+The latter includes a separate synthetic two-page check.
 
 ---
 
