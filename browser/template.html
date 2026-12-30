@@ -820,9 +820,17 @@
         const ticket = version;
         draftTimer = setTimeout(() => {
           const text = input.value.trim();
-          if (ticket !== version || sending || chat || $("mode").value !== "chat" ||
-              !brain.ready || text.length < 6 || text.length > 96 ||
-              calculation(text) || studyAnswer(text) || capitalAnswer(text)) return;
+          if (ticket !== version || sending || $("mode").value !== "chat" ||
+              text.length < 6 || calculation(text) || studyAnswer(text) || capitalAnswer(text)) return;
+          if (reference.topic(text)) {
+            void reference.load();
+            return;
+          }
+          if (!brain.ready) {
+            brain.warmSaved();
+            return;
+          }
+          if (chat || text.length > 96) return;
           brain.prepareDraft(text);
         }, 650);
       };
@@ -830,7 +838,7 @@
       $("settings").onclick = $("model").onclick = () => {
         popup("About B ai");
         panel.append(el("p", "Chat starts automatically and uses recent messages in this chat. The first general question needs an internet connection to prepare local AI. Your files and messages stay in this browser."),
-          el("p", "Auto uses matching files first. Documents quotes passages directly. There is no live web search.", "muted"));
+          el("p", "WordNet 3.1 supplies English definitions. Auto uses matching files first. Documents quotes passages directly. There is no live web search.", "muted"));
       };
       function reset() {
         $("mode").value = "chat";
@@ -1138,6 +1146,7 @@
         const label = el("div", "", "byline row");
         label.innerHTML = logo;
         const type =
+          m.debug?.provider === "reference" ? "WordNet 3.1" :
           m.debug?.provider === "fact" ? "Offline geography" : m.debug?.provider === "study" ? "Built-in study notes" : m.debug?.provider === "greeting" ? "Local greeting" : m.debug?.provider === "calculator"
             ? "Calculator"
             : m.debug?.provider === "extractive"
@@ -1200,7 +1209,15 @@
         const doc_ids = mode !== "chat" && $("source").value ? [$("source").value] : null;
         const preview = sending && mode === "chat" &&
           (capitalAnswer(content) || calculation(content) || studyAnswer(content));
-        queued.push({ id: chat, content, mode, doc_ids, preview });
+        const job = { id: chat, content, mode, doc_ids, preview };
+        queued.push(job);
+        if (sending && !preview && mode === "chat") {
+          void reference.lookup(content).then(answer => {
+            if (!answer || !queued.includes(job)) return;
+            job.preview = answer;
+            if (job.id === chat) sync();
+          });
+        }
         input.value = "";
         error();
         sync();

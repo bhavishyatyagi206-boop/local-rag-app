@@ -271,7 +271,13 @@ async function api(path, method = "GET", data) {
       result = await answer(data.content, docs);
       if (result.debug.fallback) model = "Keyword fallback";
     }
-    if (fact && !result.citations.length) {
+    const definition = !fact && data.mode !== "documents" && !result.citations.length
+      ? await reference.lookup(data.content) : null;
+    if (definition) {
+      result.answer = definition;
+      provider = "reference";
+      model = "WordNet 3.1 · English noun definitions";
+    } else if (fact && !result.citations.length) {
       result.answer = fact;
       provider = "fact";
       model = "Offline geography";

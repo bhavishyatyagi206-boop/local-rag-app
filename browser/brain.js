@@ -203,6 +203,16 @@ const brain = (() => {
       await model.createCompletion(prefix, { nPredict: 0, useCache: true });
     })().catch(() => {}).finally(() => { preparing = null; });
   }
+  // Overlap startup with typing only if the weights are already on disk.
+  // Never start an external model download based on an unsent draft.
+  let warming;
+  function warmSaved() {
+    if (runtime || opening || warming || control) return warming;
+    warming = cached().then(saved => {
+      if (saved && !runtime && !opening && !control) return load(null, false);
+    }).catch(() => {}).finally(() => { warming = null; });
+    return warming;
+  }
   async function generate(history, q, refs, stream) {
     if (!runtime) {
       for (let attempt = 0; !runtime; attempt++) {
@@ -265,6 +275,7 @@ const brain = (() => {
   }
   return {
     generate,
+    warmSaved,
     prepareDraft,
     select,
     load,

@@ -88,3 +88,77 @@ vm.runInNewContext(source+ `
     }
   }
 });
+
+// Real compressed reference, synthetic prompts and a simulated generator.
+// Keep the holdout separate from examples used to design the matcher.
+const referenceCases=[
+  ["What is photosynthesis?",/radiant energy/i],
+  ["Define an algorithm",/rule/i],
+  ["What is a compiler?",/computer science/i],
+  ["What is gravity?",/attraction/i],
+  ["What is Java?",/programming language/i],
+  ["What is a neural network?",/computer architecture/i],
+];
+const holdout=[
+  ["What is a telescope?",/optical|magnif/i],
+  ["What is evaporation?",/vapor|gas/i],
+  ["Define a volcano",/lava|earth|rock/i],
+  ["What does glacier mean?",/ice/i],
+  ["What is a photon?",/light|radiation/i],
+  ["What is an ecosystem?",/organisms/i]
+];
+const pack=fs.readFileSync('wordnet-31.bin');
+const assets=[];
+vm.runInNewContext(source.replace("    prepareDraft,", "    mock(m){runtime=m},prepareDraft,")+`
+(async()=>{
+  await brain.warmSaved();
+  assert.equal(assets.length,0);
+  let calls=0;
+  brain.mock({tokenize:async()=>[],createCompletion:async()=>{calls++;return "Simulated"}});
+  const chat=createChat("start","Reference");
+  const ask=(content,mode="chat")=>api("/conversations/"+chat.id+"/messages","POST",{content,mode,stream(){}});
+  for (const group of [referenceCases,holdout]) {
+    const times=[];
+    for (const [q,pattern] of group) {
+      const reply=await ask(q);
+      assert.equal(reply.debug.provider,"reference",q);
+      assert.match(reply.content,pattern,q+" "+reply.content);
+      times.push(reply.debug.timings_ms.total);
+    }
+    console.log("PASS",group===holdout?"holdout":"reference",group.length,"lookups, Node ms (local file)",times);
+  }
+  assert.equal(calls,0);
+  assert.equal(assets.length,1);
+  assert.equal(assets[0],"wordnet-31.bin");
+  for(const q of ["What is it?", "What is my name?", "Why is ice cold?",
+      "What is photosynthesis in Hindi?", "What is a qzxunknown?", "Write a C++ compiler"])
+    assert.equal((await ask(q)).debug.provider,"local",q);
+  answer=async()=>({answer:"Source",citations:[{doc_name:"sample",page_number:2,full:"Sample text"}],debug:{}});
+  assert.equal((await ask("What is gravity?","documents")).content,"Source");
+  assert.equal((await ask("What is gravity?","auto")).citations[0].page_number,2);
+  answer=async()=>({answer:"None",citations:[],debug:{}});
+  assert.equal((await ask("What is gravity?","auto")).debug.provider,"reference");
+  console.log("PASS context, unknown terms, open-ended generation routing, document priority");
+})()`,{...env,referenceCases,holdout,assets,Response,DecompressionStream,
+  fetch:async file=>{assets.push(file);return new Response(pack)}});
+
+// Even a broken reference must fall back to an already saved model.
+const warmStats={calls:0,downloads:0};
+vm.runInNewContext(source+`
+(async()=>{
+  await Promise.all([brain.warmSaved(),brain.warmSaved()]);
+  assert(brain.ready);
+  assert.equal(warmStats.calls,1);
+  const c=createChat("start","Corrupt asset");
+  const reply=await api("/conversations/"+c.id+"/messages","POST",{content:"Define gravity",mode:"chat",stream(){}});
+  assert.equal(reply.debug.provider,"local");
+  assert.equal(warmStats.downloads,0);
+  console.log("PASS shared cached startup, damaged pack fallback and zero model downloads (simulated)");
+})()`,{...env,Response,DecompressionStream,warmStats,
+  navigator:{storage:{getDirectory:async()=>({getFileHandle:async()=>({getFile:async()=>new env.Blob()})})}},
+  fetch:async file=>{if(file!=="wordnet-31.bin")warmStats.downloads++;return new Response("invalid")},
+  Wllama:class{
+    async loadModel(){warmStats.calls++}
+    async tokenize(){return [1]}
+    async createCompletion(){return "Simulated fallback"}
+  }});

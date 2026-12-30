@@ -76,3 +76,70 @@ const capitalAnswer = (() => {
     return "The capital of " + country + " is **" + city + "**.";
   };
 })();
+
+// Only a fixed, same-origin asset is requested. Neither the topic nor the
+// question is put in a URL. A missing pack must never prevent generation.
+const reference = (() => {
+  const file = "wordnet-31.bin";
+  let opening, index;
+  function topic(input) {
+    if (input.length > 140) return null;
+    const q = input.toLowerCase().trim().replace(/[?.!]+$/, "").trim().replace(/\s+/g," ");
+    const match = q.match(/^(?:what is|what['’]s|define|definition of|meaning of|what is the meaning of|what is the definition of) (?:an? |the )?([a-z][a-z0-9 '-]{1,79})$/)
+      || q.match(/^what does ([a-z][a-z0-9 '-]{1,79}) mean$/);
+    if (!match) return null;
+    let key = match[1].replace(/^(?:meaning|definition) of (?:the |an? )?/,"");
+    // Avoid interpreting pronouns, relative dates and ambiguous short acronyms as nouns.
+    if (/^(?:it|this|that|these|those|he|she|they|you|me|my|our|your|their|its|today|tomorrow|yesterday|now|current|latest|next|previous|first|last|best|time|weather|date|news|python|planet|rust|go|swift)\b/.test(key)) return null;
+    if (key === "ai") key = "artificial intelligence";
+    if (key.length <= 3 && !/^(cpu|ram|rom|url|dna|rna|sun|ice|air|sky|sea|car|cat|dog)$/.test(key)) return null;
+    return key;
+  }
+  async function unpack(response) {
+    if (!response.ok || !response.body) throw Error("Reference unavailable");
+    const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
+    const data = await new Response(stream).json();
+    if (!data.terms || !Array.isArray(data.glosses)) throw Error("Invalid reference");
+    return data;
+  }
+  async function read() {
+    let cache;
+    try {
+      cache = await caches.open("bai-reference-31-v1");
+      const saved = await cache.match(file);
+      if (saved) return await unpack(saved);
+    } catch {}
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch(file, {signal:controller.signal});
+      const copy = cache && response.clone();
+      const data = await unpack(response);
+      if (copy) void cache.put(file,copy).catch(()=>{});
+      return data;
+    } finally { clearTimeout(timer); }
+  }
+  function load() {
+    if (!globalThis.DecompressionStream) return Promise.resolve(null);
+    if (!opening) opening = read().then(data => index = data).catch(() => {
+      opening = null;
+      return null;
+    });
+    return opening;
+  }
+  async function lookup(input) {
+    const key = topic(input);
+    if (!key) return null;
+    const db = index || await load();
+    if (!db || !Object.hasOwn(db.terms,key)) return null;
+    const senses = db.terms[key].map(id => db.glosses[id])
+      .filter(text => text && !/\b(?:currently|today|presently)\b/i.test(text));
+    // For ambiguous entries prefer a technical sense and show a second meaning.
+    const technical = text => /computer science|programming language|\bsoftware\b|computer program|^\(biology\)/i.test(text);
+    senses.sort((a,b) => Number(technical(b)) - Number(technical(a)));
+    if (!senses.length) return null;
+    const meanings = senses.slice(0,2).map(text => text[0].toUpperCase()+text.slice(1)+(/[.?!]$/.test(text)?"":"."));
+    return "**" + key + "**\n" + meanings.join("\n\n**Also**  ");
+  }
+  return {lookup,topic,load};
+})();
