@@ -92,16 +92,42 @@ def _tokenize(text: str) -> List[str]:
 
 
 def evidence_excerpt(text: str, query: str, limit: int = 280) -> str:
-    """Center the preview on the sentence with the most matching terms."""
+    """Return a contiguous source span around the best matching sentence."""
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text.strip()
+
     terms = set(_tokenize(query)) - STOP_WORDS
-    best, offset = 0, 0
-    for sentence in re.finditer(r"[^.!?।\n]+", text):
+    best, anchor, required_end = 0, 0, 0
+    for sentence in re.finditer(r"[^.!?।\n]+[.!?।]?", text):
         hits = len(terms.intersection(_tokenize(sentence.group())))
         if hits > best:
-            best, offset = hits, sentence.start()
-    start = min(max(0, offset - 25), max(0, len(text) - limit))
+            best, anchor, required_end = hits, sentence.start(), sentence.end()
+            if len(sentence.group()) > limit:
+                # A long line may contain the only matching term near its end.
+                for word in re.finditer(r"\S+", sentence.group()):
+                    if terms.intersection(_tokenize(word.group())):
+                        required_end = anchor + word.end()
+                        anchor += word.start()
+                        break
+
+    # Reserve space for the whole sentence (or the matched word) before
+    # spending any remaining space on preceding context.
+    padding = min(25, limit // 4, max(0, limit - (required_end - anchor)))
+    start = min(max(0, anchor - padding), len(text) - limit)
     end = start + limit
-    return ("…" if start else "") + text[start:end].strip() + ("…" if end < len(text) else "")
+    # Trim partial edge words only when doing so keeps the matching word.
+    # Compute boundaries on the original string, never on case-folded text.
+    if start and not text[start - 1].isspace():
+        boundary = re.search(r"\s", text[start:anchor])
+        if boundary:
+            start += boundary.end()
+    if end < len(text) and not text[end].isspace():
+        trailing = re.search(r"\s+\S*$", text[required_end:end])
+        if trailing:
+            end = required_end + trailing.start()
+    return text[start:end].strip()
 
 
 def extract(file_path: Union[str, Path], filename: Optional[str] = None) -> List[Tuple[int, str]]:
