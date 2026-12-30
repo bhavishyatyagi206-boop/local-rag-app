@@ -1,0 +1,1376 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>B ai · Local RAG</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --bg: #fcfcf9;
+        --panel: #f0f2ec;
+        --card: white;
+        --ink: #202f29;
+        --muted: #65736c;
+        --line: #dfe4dc;
+        --green: #196448;
+        --hint: #e0ece1;
+        --shadow: 0 6px 24px #28382a0a;
+        --bubble: #e5efe6;
+        color-scheme: light;
+      }
+      :root.dark {
+        --bg: #171d1b;
+        --panel: #101614;
+        --card: #202925;
+        --ink: #f0f3ea;
+        --muted: #a4b5ab;
+        --line: #33423b;
+        --green: #93daba;
+        --hint: #283d33;
+        --shadow: none;
+        --bubble: #294238;
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        display: flex;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        height: 100dvh;
+        overflow: hidden;
+      }
+      button,
+      select,
+      input,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        padding: 9px 11px;
+        border: 0;
+        background: none;
+        border-radius: 10px;
+        text-align: left;
+        transition: 0.15s;
+      }
+      button:hover,
+      .active {
+        background: var(--hint);
+      }
+      button:disabled {
+        opacity: 0.48;
+        cursor: default;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--green);
+      }
+      svg {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        vertical-align: middle;
+      }
+      input,
+      select {
+        background: var(--card);
+        border: 1px solid var(--line);
+        padding: 9px;
+        border-radius: 10px;
+        min-width: 0;
+        max-width: 100%;
+      }
+      aside {
+        width: 264px;
+        background: var(--panel);
+        border-right: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        padding: 20px 15px 15px;
+        gap: 5px;
+        flex: none;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin: 0 6px 22px;
+        font:
+          bold 25px Georgia,
+          serif;
+        letter-spacing: -1px;
+      }
+      .mark {
+        width: 33px;
+        height: 33px;
+        color: var(--green);
+      }
+      aside button {
+        justify-content: flex-start;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .clip {
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+        display: block;
+      }
+      .primary {
+        background: #1b654b;
+        color: white;
+        font-weight: 550;
+      }
+      .primary:hover {
+        background: #247a5b;
+      }
+      #new {
+        margin-bottom: 9px;
+        padding: 11px 14px;
+      }
+      #kb {
+        width: 100%;
+        background: transparent;
+        border-color: transparent;
+        padding-left: 5px;
+      }
+      #kb:hover {
+        border-color: var(--line);
+      }
+      #history {
+        overflow: auto;
+        flex: 1;
+        min-height: 0;
+      }
+      #history button {
+        font-size: 13px;
+      }
+      #history .row {
+        border-radius: 10px;
+        gap: 0;
+        margin-bottom: 3px;
+      }
+      #history .row:hover {
+        background: var(--hint);
+      }
+      #history .row button:last-child {
+        padding: 8px;
+      }
+      small,
+      .muted,
+      summary {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .label {
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        font-size: 10px;
+        font-weight: 650;
+        color: var(--muted);
+        margin: 21px 10px 6px;
+      }
+      hr {
+        border: none;
+        border-top: 1px solid var(--line);
+        margin: 10px 0;
+        width: 100%;
+      }
+      main {
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        flex: 1;
+        min-width: 0;
+      }
+      header {
+        min-height: 66px;
+        padding: 10px 24px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      #model {
+        font-size: 13px;
+        font-weight: 550;
+      }
+      #model:before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        background: var(--green);
+        border-radius: 50%;
+      }
+      #scroll {
+        overflow-y: auto;
+        flex: 1;
+        scrollbar-gutter: stable both-edges;
+      }
+      #thread,
+      .dock {
+        max-width: 810px;
+        width: 100%;
+        margin: auto;
+        padding: 4px 26px;
+      }
+      main.fresh #scroll {
+        display: none;
+      }
+      main.fresh .dock {
+        margin: auto auto max(12vh, 40px);
+      }
+      main:not(.fresh) #welcome,
+      main:not(.fresh) #ideas {
+        display: none;
+      }
+      main.fresh {
+        overflow: auto;
+      }
+      #welcome {
+        text-align: center;
+        padding: 30px 0 26px;
+      }
+      #welcome .mark {
+        width: 58px;
+        height: 58px;
+      }
+      h1 {
+        font:
+          normal clamp(33px, 4.2vw, 55px)/1.16 Georgia,
+          serif;
+        letter-spacing: -2px;
+        margin: 16px 0 10px;
+      }
+      em {
+        color: var(--green);
+      }
+      #welcome p {
+        color: var(--muted);
+        margin: 0;
+      }
+      #composer {
+        background: var(--card);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow);
+        border-radius: 24px;
+        padding: 14px;
+      }
+      #composer:focus-within {
+        border-color: var(--green);
+      }
+      textarea {
+        width: 100%;
+        resize: none;
+        outline: none;
+        border: 0;
+        background: transparent;
+        min-height: 48px;
+        max-height: 165px;
+        padding: 5px 7px;
+        font-size: 16px;
+        line-height: 1.45;
+      }
+      #composer button,
+      #composer select {
+        border-radius: 30px;
+        font-size: 13px;
+        padding: 8px;
+      }
+      #composer select {
+        background: var(--panel);
+        border: 0;
+        max-width: 38%;
+      }
+      #composer #send {
+        width: 40px;
+        height: 40px;
+        flex: none;
+      }
+      #send svg {
+        width: 22px;
+        height: 22px;
+      }
+      #attach {
+        border: 1px solid var(--line);
+      }
+      #ideas {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        margin: 21px 0 0;
+      }
+      #ideas button {
+        display: flex;
+        flex-direction: column;
+        align-items: start;
+        justify-content: start;
+        border: 1px solid var(--line);
+        border-radius: 17px;
+        padding: 16px;
+        font-weight: 550;
+        gap: 4px;
+      }
+      #ideas small {
+        font-weight: 400;
+      }
+      #ideas svg {
+        background: #dceee3;
+        color: #236545;
+        border-radius: 10px;
+        padding: 7px;
+        width: 33px;
+        height: 33px;
+        margin-bottom: 8px;
+      }
+      #ideas button:nth-child(2) svg {
+        color: #885321;
+        background: #f8e8ce;
+      }
+      #ideas button:nth-child(3) svg {
+        color: #565196;
+        background: #e7e4fa;
+      }
+      .note {
+        display: block;
+        text-align: center;
+        padding: 12px 0;
+        line-height: 1.4;
+      }
+      .msg {
+        margin: 20px 0 32px;
+        overflow-wrap: anywhere;
+        font-size: 16px;
+        line-height: 1.72;
+      }
+      .user {
+        background: var(--bubble);
+        border-radius: 20px 20px 4px 20px;
+        padding: 11px 18px;
+        max-width: 84%;
+        width: fit-content;
+        margin-left: auto;
+        white-space: pre-wrap;
+      }
+      .answer {
+        white-space: pre-wrap;
+      }
+      .byline {
+        font-size: 14px;
+        font-weight: 650;
+        margin-bottom: 10px;
+      }
+      .byline small {
+        font-weight: 450;
+      }
+      .byline svg {
+        width: 25px;
+        height: 25px;
+      }
+      pre {
+        overflow: auto;
+        background: #17241e;
+        color: #f0f6f1;
+        padding: 17px;
+        border-radius: 0 0 13px 13px;
+        margin: 0 0 12px;
+        white-space: pre;
+        font-size: 14px;
+      }
+      .codebar {
+        background: #263a31;
+        color: #f4faf4;
+        border-radius: 13px 13px 0 0;
+        padding: 0 12px;
+        font-size: 12px;
+      }
+      .codebar button:hover {
+        background: #40554c;
+      }
+      .answer :not(pre) > code,
+      .answer > code {
+        background: var(--panel);
+        padding: 2px 4px;
+        border-radius: 5px;
+      }
+      .chip {
+        background: var(--panel);
+        margin: 8px 5px 4px 0;
+        padding: 6px 10px;
+        font-size: 12px;
+        max-width: 100%;
+        color: var(--green);
+      }
+      summary {
+        cursor: pointer;
+      }
+      dialog {
+        background: var(--card);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 22px;
+        max-width: min(540px, 94vw);
+        width: 100%;
+        max-height: 85dvh;
+        box-shadow: var(--shadow);
+      }
+      dialog::backdrop,
+      #veil {
+        background: #0b211c55;
+        backdrop-filter: blur(3px);
+      }
+      h2 {
+        font:
+          normal 26px Georgia,
+          serif;
+        margin: 0;
+      }
+      #body {
+        margin-top: 15px;
+        overflow-wrap: anywhere;
+      }
+      #body input,
+      #body select {
+        width: 100%;
+        margin: 7px 0;
+      }
+      #body .row {
+        flex-wrap: wrap;
+        margin: 10px 0;
+      }
+      #body pre {
+        white-space: pre-wrap;
+        border-radius: 10px;
+      }
+      #error {
+        background: var(--panel);
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin-bottom: 8px;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      [hidden],
+      #veil,
+      #closeSide {
+        display: none !important;
+      }
+      #busy {
+        padding: 15px 0;
+        color: var(--green);
+        animation: pulse 1.2s infinite alternate;
+      }
+      @keyframes pulse {
+        to {
+          opacity: 0.45;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #busy {
+          animation: none;
+        }
+      }
+      @media (min-width: 761px) {
+        body.fold aside {
+          display: none;
+        }
+      }
+      @media (max-width: 760px) {
+        aside {
+          position: fixed;
+          inset: 0 auto 0 0;
+          z-index: 4;
+          display: none;
+          width: min(300px, 88vw);
+        }
+        body.open aside,
+        body.open #veil,
+        #closeSide {
+          display: flex !important;
+        }
+        #veil {
+          position: fixed;
+          inset: 0;
+          z-index: 3;
+        }
+        header {
+          padding: 8px 12px;
+          min-height: 56px;
+          gap: 3px;
+        }
+        .dock,
+        #thread {
+          padding: 3px 14px;
+        }
+        main.fresh .dock {
+          margin: auto;
+        }
+        #welcome {
+          padding: 20px 0;
+        }
+        #welcome p {
+          font-size: 13px;
+        }
+        #welcome .mark {
+          width: 42px;
+          height: 42px;
+        }
+        #ideas {
+          grid-template-columns: 1fr;
+          gap: 7px;
+          margin-top: 14px;
+        }
+        #ideas button {
+          flex-direction: row;
+          align-items: center;
+          padding: 10px;
+          gap: 10px;
+        }
+        #ideas svg {
+          margin: 0;
+        }
+        #ideas small {
+          display: none;
+        }
+        #composer {
+          padding: 10px;
+          border-radius: 19px;
+        }
+        #composer select {
+          max-width: 32%;
+          font-size: 12px;
+          padding: 8px 3px;
+        }
+        .msg {
+          font-size: 15px;
+        }
+        #model {
+          max-width: 55vw;
+        }
+      }
+      #busy {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        animation: none;
+      }
+      #modelState {
+        color: var(--green);
+        font-weight: 600;
+      }
+      #body a {
+        color: var(--green);
+      }
+      #composer #stop {
+        background: var(--hint);
+      }
+      #composer select {
+        max-width: 32%;
+      }
+      #enable {
+        background: var(--hint);
+        color: var(--green);
+        font-size: 13px;
+        margin-top: 12px;
+      }
+    </style>
+    <link rel="stylesheet" href="studio.css">
+  </head>
+  <body>
+    <div id="veil"></div>
+    <aside>
+      <div class="brand">
+        <span class="logo"></span>B ai<span class="grow"></span
+        ><button id="closeSide" data-i="x" title="Close sidebar"></button>
+      </div>
+      <button id="new" class="primary" data-i="plus">New chat</button>
+      <button id="find" data-i="search">Search chats</button>
+      <button id="library" data-i="folder">
+        Documents<span class="grow"></span><small id="count"></small>
+      </button>
+      <div class="label">Workspace</div>
+      <div class="row">
+        <select id="kb" aria-label="Workspace"></select
+        ><button id="newKb" data-i="plus" title="New workspace"></button>
+      </div>
+      <div class="label">Recent chats</div>
+      <div id="history"></div>
+      <hr />
+      <button id="settings" data-i="sliders">AI settings</button>
+      <small style="padding: 4px 11px">Private workspace · On device</small>
+    </aside>
+    <main class="fresh">
+      <header>
+        <button id="toggle" data-i="side" title="Toggle sidebar"></button>
+        <button id="model" title="AI settings"></button>
+        <div class="grow"></div>
+        <button id="theme" title="Toggle theme" data-i="moon"></button>
+        <button id="compose" title="New chat" data-i="edit"></button>
+      </header>
+      <div id="scroll"><div id="thread" role="log" aria-live="polite"></div></div>
+      <div class="dock">
+        <div id="welcome">
+          <img src="bloom.svg" class="bloom" alt="" />
+          <h1>How can I <em>help you?</em></h1>
+          <p>Ask a question, explore your notes or solve a problem.</p>
+          <button id="enable">Enable AI chat</button>
+        </div>
+        <div id="error" role="alert" hidden></div>
+        <form id="composer">
+          <textarea id="input" rows="1" placeholder="Message B ai…" aria-label="Message B ai"></textarea>
+          <div class="row">
+            <button type="button" id="attach" data-i="plus" title="Upload documents"></button>
+            <select id="mode" aria-label="Answer mode">
+              <option value="chat">Chat</option>
+              <option value="auto">Auto</option>
+              <option value="documents">Documents</option>
+            </select>
+            <select id="source" aria-label="Search in">
+              <option value="">All files</option>
+            </select>
+            <div class="grow"></div>
+            <button hidden type="button" id="stop">Stop</button
+            ><button id="send" class="primary" data-i="arrow" title="Send message"></button>
+          </div>
+        </form>
+        <div id="ideas">
+          <button data-i="code" data-p="Explain binary search">
+            Learn a concept<small>Explain binary search</small>
+          </button>
+          <button data-i="book" data-p="What is 15% of 240?">
+            Solve a problem<small>What is 15% of 240?</small>
+          </button>
+          <button data-i="file" data-p="">Upload a file<small>Ask about your notes</small></button>
+        </div>
+        <small id="hint" class="note"></small>
+      </div>
+    </main>
+    <input type="file" id="files" accept=".txt,.pdf,.docx,.xlsx" multiple hidden />
+    <dialog id="modal">
+      <div class="row">
+        <h2 id="title" class="grow"></h2>
+        <button id="close" data-i="x" title="Close"></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <script src="zip.js"></script>
+    <script src="instant.js"></script>
+    <script src="brain.js?v=studio"></script>
+    <script src="local.js?v=studio"></script>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const paths = {
+        plus: "M12 5v14M5 12h14",
+        x: "M6 6l12 12M6 18L18 6",
+        arrow: "M12 20V4m-7 7 7-7 7 7",
+        search: "M17 17l4 4M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
+        folder: "M3 19V5h7l2 3h9v11z",
+        side: "M3 4h18v16H3zM9 4v16",
+        sliders: "M3 6h5m4 0h9M3 17h10m4 0h4M8 3v6h4V3zM13 14v6h4v-6z",
+        moon: "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11z",
+        edit: "M14 5l5 5M4 20l5-1L21 7l-5-5L4 14z",
+        code: "M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16",
+        book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+        file: "M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h5",
+        copy: "M9 9h12v12H9zM5 15H3V3h12v2",
+        more: "M4 12h1m6 0h1m6 0h1",
+      };
+      const logo = '<svg class="mark" viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="14" fill="currentColor"/><path fill="white" d="M20 7Q22 20 35 22Q22 24 20 37Q18 24 5 22Q18 20 20 7M32 5Q33 11 39 12Q33 13 32 19Q31 13 25 12Q31 11 32 5"/></svg>';
+      function icon(i) {
+        return (
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
+          paths[i] +
+          '"/></svg>'
+        );
+      }
+      document
+        .querySelectorAll("[data-i]")
+        .forEach((b) => b.insertAdjacentHTML("afterbegin", icon(b.dataset.i)));
+      document.querySelectorAll(".logo").forEach((e) => (e.innerHTML = logo));
+      const main = document.querySelector("main"),
+        modal = $("modal"),
+        panel = $("body"),
+        input = $("input");
+      let kb = "",
+        chat = "",
+        docs = [],
+        chats = [],
+        health = {},
+        version = 0,
+        sending = false,
+        uploading = false;
+      const el = (tag, text = "", cls = "") => {
+        const n = document.createElement(tag);
+        n.className = cls;
+        n.textContent = text;
+        return n;
+      };
+      function button(label, callback, i, cls = "") {
+        const b = el("button", label, cls);
+        if (i) b.insertAdjacentHTML("afterbegin", icon(i));
+        b.onclick = () => run(callback);
+        return b;
+      }
+      function error(message = "") {
+        $("error").hidden = !message;
+        $("error").textContent = message;
+      }
+      async function run(fn) {
+        try {
+          await fn();
+        } catch (e) {
+          if (modal.open) {
+            const warn = el("p", e.message);
+            warn.setAttribute("role", "alert");
+            panel.append(warn);
+          } else error(e.message);
+        }
+      }
+      function popup(title) {
+        document.body.classList.remove("open");
+        $("title").textContent = title;
+        panel.replaceChildren();
+        if (!modal.open) modal.showModal();
+      }
+      $("close").onclick = () => modal.close();
+      const closeSide = () => document.body.classList.remove("open");
+      $("closeSide").onclick = $("veil").onclick = closeSide;
+      $("toggle").onclick = () =>
+        document.body.classList.toggle(matchMedia("(max-width:760px)").matches ? "open" : "fold");
+      document.documentElement.classList.toggle("dark", localStorage.groveTheme === "dark");
+      $("theme").onclick = () => {
+        localStorage.groveTheme = document.documentElement.classList.toggle("dark") ? "dark" : "light";
+      };
+      function sync() {
+        const mode = $("mode").value;
+        $("model").classList.toggle("ready",brain.ready);
+        $("model").replaceChildren(
+          el(
+            "span",
+            brain.ready ? brain.name() : brain.loading ? "Loading model…" : "Local AI",
+            "clip",
+          ),
+        );
+        $("enable").hidden = brain.ready || mode === "documents";
+        $("enable").textContent = brain.loading ? "Loading model…" : "Enable AI chat";
+        $("source").hidden = mode === "chat" || !docs.length;
+        $("hint").textContent = {
+          auto: "Uses matching files first. AI can add general knowledge when enabled.",
+          chat: brain.ready
+            ? (brain.status.includes("session only") ? "Model available for this session only · Verify important answers" : "On-device AI · Verify important answers")
+            : "Try a CS definition or a calculation. Enable AI for open-ended questions.",
+          documents: "Searches only your files · Open a citation to check the source.",
+        }[mode];
+        $("stop").hidden = !sending || mode === "documents";
+        $("send").hidden = sending && mode !== "documents";
+        $("mode").disabled = sending;
+        $("source").disabled = sending;
+        $("send").disabled = !kb || sending || uploading || !input.value.trim();
+        input.style.height = "auto";
+        input.style.height = Math.min(165, input.scrollHeight) + "px";
+      }
+      $("mode").onchange = () => {
+        if ($("mode").value !== "chat" && docs.length && !engine) engine = new Worker("engine.js");
+        error();
+        sync();
+      };
+      document.addEventListener("bai-storage", sync);
+      let draftTimer;
+      input.oninput = () => {
+        sync();
+        clearTimeout(draftTimer);
+        const ticket = version;
+        draftTimer = setTimeout(() => {
+          const text = input.value.trim();
+          if (ticket !== version || sending || chat || $("mode").value !== "chat" ||
+              !brain.ready || text.length < 6 || text.length > 96 ||
+              calculation(text) || studyAnswer(text)) return;
+          brain.prepareDraft(text);
+        }, 650);
+      };
+      $("stop").onclick = () => brain.stop();
+      $("settings").onclick = $("enable").onclick = $("model").onclick = () => showSettings(false);
+      function showSettings(resume) {
+        popup("On-device AI");
+        const options = el("select");
+        options.setAttribute("aria-label", "Model size");
+        for (const [k, [size, bytes]] of Object.entries(brain.models))
+          options.add(
+            new Option(
+              "Qwen2.5 " + size + " · " + bytes + (k === "large" ? " · Higher quality" : " · Quick"),
+              k,
+            ),
+          );
+        options.value = brain.choice;
+        options.disabled = sending || brain.loading;
+        options.onchange = () =>
+          run(async () => {
+            await brain.select(options.value);
+            sync();
+            showSettings(resume);
+          });
+        const status = el("p", brain.status);
+        status.id = "modelState";
+        const manual = el("a", "Download the model file separately");
+        manual.href = brain.url();
+        manual.target = "_blank";
+        manual.rel = "noopener noreferrer";
+        const pick = el("input");
+        pick.type = "file";
+        pick.accept = ".gguf";
+        pick.hidden = true;
+        const start = async (file) => {
+          if (sending || brain.loading) return;
+          const job = brain.load(file, true);
+          sync();
+          showSettings(resume);
+          try {
+            await job;
+            sync();
+            if (modal.open && $("modelState")) {
+              modal.close();
+              error();
+              if (resume && input.value.trim()) await send();
+            }
+          } catch (e) {
+            sync();
+            showSettings(resume);
+            $("modelState").textContent =
+              e.message === "Download cancelled."
+                ? e.message
+                : "Couldn't load the model. Check storage and network, or download the linked GGUF and choose it below.";
+          }
+        };
+        pick.onchange = () => {
+          if (pick.files.length) run(() => start(pick.files[0]));
+        };
+        panel.append(
+          el(
+            "p",
+            "Download an open model from Hugging Face to answer general questions locally. Quick uses a smaller model for faster, shorter answers and may miss details. Switching unloads the current model. Your questions and files stay in this browser.",
+          ),
+          options,
+          status,
+        );
+        if (brain.choice === "large" && !sending && !brain.loading) {
+          panel.append(button("Switch to Quick · 491 MB", () => run(async () => {
+            await brain.select("small");
+            await start();
+          }), null, "primary"));
+        }
+        if (brain.loading) panel.append(button("Cancel download", () => brain.stop()));
+        else if (!brain.ready) {
+          const go = button("Download & enable · " + brain.info()[1], () => start(), null, "primary");
+          brain.cached().then((hit) => {
+            if (hit) go.textContent = "Load saved model";
+          });
+          panel.append(
+            go,
+            el("hr"),
+            manual,
+            pick,
+            button("Choose downloaded GGUF", () => pick.click()),
+          );
+        }
+        panel.append(
+          el(
+            "p",
+            "Chat uses recent messages. Auto can also use selected files. Documents quotes passages without generating text. This app has no live web search.",
+            "muted",
+          ),
+        );
+      }
+      function reset() {
+        version++;
+        chat = "";
+        input.value = "";
+        $("thread").replaceChildren();
+        main.classList.add("fresh");
+        closeSide();
+        error();
+        sync();
+        historyList();
+        input.focus();
+      }
+      $("new").onclick = $("compose").onclick = reset;
+      function historyList() {
+        const list = $("history");
+        list.replaceChildren();
+        if (!chats.length) list.append(el("p", "Your conversations will appear here.", "muted"));
+        for (const c of chats) {
+          const row = el("div", "", "row" + (chat === c.id ? " active" : ""));
+          const open = button("", () => openChat(c.id), null, "grow");
+          open.append(el("span", c.title, "clip"));
+          open.title = c.title;
+          const menu = button("", () => manage(c), "more");
+          menu.title = "Manage chat";
+          row.append(open, menu);
+          list.append(row);
+        }
+      }
+      function manage(c) {
+        popup("Manage chat");
+        const name = el("input");
+        name.value = c.title;
+        name.maxLength = 200;
+        name.setAttribute("aria-label", "Chat title");
+        panel.append(
+          name,
+          button(
+            "Rename",
+            async () => {
+              if (!name.value.trim()) return;
+              await api("/conversations/" + c.id, "PATCH", { title: name.value.trim() });
+              c.title = name.value.trim();
+              modal.close();
+              historyList();
+            },
+            "edit",
+          ),
+          button("Delete chat", async () => {
+            if (!confirm("Delete this conversation and its messages?")) return;
+            await api("/conversations/" + c.id, "DELETE");
+            chats = chats.filter((x) => x.id !== c.id);
+            modal.close();
+            if (chat === c.id) reset();
+            else historyList();
+          }),
+        );
+      }
+      $("find").onclick = () => {
+        popup("Search chats");
+        const search = el("input"),
+          list = el("div");
+        search.placeholder = "Search titles…";
+        panel.append(search, list);
+        search.oninput = () => {
+          list.replaceChildren();
+          for (const c of chats.filter((c) =>
+            c.title.toLowerCase().includes(search.value.toLowerCase()),
+          )) {
+            const b = button(
+              c.title,
+              () => {
+                modal.close();
+                return openChat(c.id);
+              },
+              "search",
+            );
+            b.style.display = "flex";
+            list.append(b);
+          }
+          if (!list.childElementCount) list.textContent = "No matching chats.";
+        };
+        search.oninput();
+        search.focus();
+      };
+      function scrollDown() {
+        $("scroll").scrollTop = $("scroll").scrollHeight;
+      }
+      async function openChat(id) {
+        const ticket = ++version;
+        const messages = await api("/conversations/" + id + "/messages");
+        if (ticket !== version) return;
+        closeSide();
+        chat = id;
+        input.value = "";
+        error();
+        $("thread").replaceChildren();
+        main.classList.toggle("fresh", !messages.length);
+        messages.forEach(render);
+        const scope = messages.at(-1)?.debug?.scope;
+        $("mode").value = scope?.mode || "documents";
+        $("source").value = scope?.documents?.[0] || "";
+        if ($("source").selectedIndex < 0) {
+          $("source").value = "";
+          error("The previous source is unavailable. Select another document.");
+        }
+        historyList();
+        sync();
+        scrollDown();
+      }
+      async function loadDocs() {
+        const id = kb,
+          data = await api("/kbs/" + id + "/documents");
+        if (kb !== id) return;
+        docs = data;
+        const selected = $("source").value;
+        $("source").replaceChildren(new Option("All files", ""));
+        docs
+          .filter((d) => d.status === "indexed")
+          .forEach((d) => $("source").add(new Option(d.name, d.id)));
+        if (docs.some((d) => d.id === selected && d.status === "indexed")) $("source").value = selected;
+        $("count").textContent = docs.length;
+        sync();
+      }
+      async function switchKB() {
+        kb = $("kb").value;
+        const id = kb;
+        chats = [];
+        docs = [];
+        $("source").value = "";
+        $("mode").value = "chat";
+        reset();
+        const [list] = await Promise.all([api("/kbs/" + id + "/conversations"), loadDocs()]);
+        if (kb === id) {
+          chats = list;
+          historyList();
+        }
+      }
+      $("kb").onchange = () => run(switchKB);
+      $("newKb").onclick = () =>
+        run(async () => {
+          const name = prompt("Workspace name")?.trim();
+          if (!name) return;
+          const item = await api("/kbs", "POST", { name });
+          $("kb").add(new Option(item.name, item.id));
+          $("kb").value = item.id;
+          await switchKB();
+        });
+      function library() {
+        popup("Documents");
+        panel.append(
+          el("p", "Upload PDF, TXT, DOCX or XLSX files to this workspace."),
+          button(
+            "Upload files",
+            () => {
+              modal.close();
+              $("files").click();
+            },
+            "plus",
+            "primary",
+          ),
+        );
+        for (const d of docs) {
+          const row = el("div", "", "row");
+          panel.append(
+            el("hr"),
+            el("strong", d.name),
+            el(
+              "div",
+              d.status + " · " + d.page_count + " pages · " + d.pages.join("").length + " characters",
+              "muted",
+            ),
+            row,
+          );
+          row.append(
+            button(
+              "Ask",
+              () => {
+                modal.close();
+                $("mode").value = "documents";
+                $("source").value = d.id;
+                sync();
+                input.focus();
+              },
+              "file",
+            ),
+          );
+          for (const [name, method] of [
+            ["Rename", "PATCH"],
+
+            ["Delete", "DELETE"],
+          ]) {
+            row.append(
+              button(name, async () => {
+                let payload;
+                if (method === "PATCH") {
+                  const name = prompt("Document name", d.name)?.trim();
+                  if (!name) return;
+                  payload = { name };
+                }
+                if (method === "DELETE" && !confirm("Delete " + d.name + "?")) return;
+                await api(
+                  "/documents/" + d.id + (method === "POST" ? "/reprocess" : ""),
+                  method,
+                  payload,
+                );
+                await loadDocs();
+                library();
+              }),
+            );
+          }
+        }
+      }
+      $("library").onclick = library;
+      $("attach").onclick = () => $("files").click();
+      async function upload(files) {
+        if (!kb || uploading || !files.length) return;
+        const id = kb;
+        uploading = true;
+        sync();
+        error("Indexing documents…");
+        const form = new FormData();
+        for (const f of files) form.append("files", f);
+        try {
+          const items = await api("/kbs/" + id + "/documents", "POST", form);
+          if (kb !== id) return;
+          await loadDocs();
+          if (kb !== id) return;
+          $("mode").value = "documents";
+          $("source").value = items.length === 1 ? items[0].id : "";
+          error();
+          input.focus();
+        } finally {
+          uploading = false;
+          $("files").value = "";
+          sync();
+        }
+      }
+      $("files").onchange = () => run(() => upload($("files").files));
+      window.ondragover = (e) => e.preventDefault();
+      window.ondrop = (e) => {
+        e.preventDefault();
+        run(() => upload(e.dataTransfer.files));
+      };
+      document.querySelectorAll("[data-p]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            input.value = b.dataset.p;
+            const file = b.dataset.i === "file";
+            $("mode").value = file ? "documents" : "chat";
+            if (file) $("files").click();
+            else run(send);
+            sync();
+            input.focus();
+          }),
+      );
+      function copyButton(value) {
+        const b = button(
+          "Copy",
+          async () => {
+            await navigator.clipboard.writeText(value);
+            b.textContent = "Copied";
+            setTimeout(() => (b.textContent = "Copy"), 1500);
+          },
+          "copy",
+          "muted",
+        );
+        return b;
+      }
+      // Render only known formatting. Model and document text never becomes HTML.
+      function markdown(parent, text) {
+        const fence = String.fromCharCode(96).repeat(3);
+        text.split(fence).forEach((part, index) => {
+          if (index % 2) {
+            const line = part.indexOf("\n"),
+              lang = line < 0 ? "" : part.slice(0, line).trim();
+            const code = part.slice(line + 1).trimEnd();
+            const bar = el("div", "", "row codebar"),
+              pre = el("pre");
+            bar.append(el("span", lang || "Code", "grow"), copyButton(code));
+            pre.append(el("code", code));
+            parent.append(bar, pre);
+            return;
+          }
+          for (const fragment of part
+            .replace(/^#{1,6} (.+)$/gm, "**$1**")
+            .split(/(\*\*[^*]+\*\*|\x60[^\x60\n]+\x60)/g)) {
+            if (fragment.startsWith("**") && fragment.endsWith("**"))
+              parent.append(el("strong", fragment.slice(2, -2)));
+            else if (fragment.charCodeAt(0) === 96 && fragment.length > 1)
+              parent.append(el("code", fragment.slice(1, -1)));
+            else parent.append(document.createTextNode(fragment));
+          }
+        });
+      }
+      function render(m) {
+        const node = el("article", "", "msg");
+        $("thread").append(node);
+        if (m.role === "user") {
+          node.classList.add("user");
+          node.textContent = m.content;
+          return node;
+        }
+        const label = el("div", "", "byline row");
+        label.innerHTML = logo;
+        const type =
+          m.debug?.provider === "study" ? "Built-in study notes" : m.debug?.provider === "greeting" ? "Local greeting" : m.debug?.provider === "calculator"
+            ? "Calculator"
+            : m.debug?.provider === "extractive"
+              ? "Document search"
+              : m.citations?.length
+                ? "With sources"
+                : "General chat";
+        label.append("B ai", el("small", type));
+        const answer = el("div", "", "answer");
+        markdown(answer, m.content);
+        node.append(label, answer);
+        (m.citations || []).forEach((c, i) => {
+          const b = button(
+            "",
+            async () => {
+              popup(c.doc_name);
+              panel.append(el("small", "Page " + c.page_number), el("p", c.excerpt));
+              const passage = panel.lastChild;
+              const chunk = await api("/documents/" + c.doc_id + "/chunks/" + c.chunk_id);
+              passage.textContent = chunk.text;
+            },
+            "file",
+            "chip",
+          );
+          b.append(el("span", "[" + (i + 1) + "] " + c.doc_name + " · p. " + c.page_number, "clip"));
+          node.append(b);
+        });
+        const actions = el("div", "", "row");
+        actions.append(copyButton(m.content));
+        if (m.debug?.timings_ms) {
+          const details = el("details");
+          details.append(
+            el("summary", "Details"),
+            el(
+              "small",
+              (m.debug.model || "") +
+                " · " +
+                (m.debug.timings_ms.first_token != null
+                  ? "First token " + m.debug.timings_ms.first_token + " ms · "
+                  : "") + "Total " + m.debug.timings_ms.total +
+                " ms" + (m.debug.scores?.length ? " · Scores " : "") +
+                (m.debug.scores || []).join(", "),
+            ),
+          );
+          actions.append(details);
+        }
+        node.append(actions);
+        return node;
+      }
+      async function send() {
+        const content = input.value.trim(),
+          mode = $("mode").value;
+        if (sending || uploading || !kb || !content) return;
+        if (brain.loading) {
+          showSettings(false);
+          return;
+        }
+        if (mode === "documents" && !docs.length) {
+          error("Upload a document with the + button first.");
+          return;
+        }
+        const originalVersion = version;
+        if (mode === "chat" && !calculation(content) && !studyAnswer(content) && !brain.ready) {
+          if (!(await brain.cached())) {
+            showSettings(true);
+            return;
+          }
+          if (sending || input.value.trim() !== content || version !== originalVersion) return;
+        }
+        const doc_ids = mode !== "chat" && $("source").value ? [$("source").value] : null;
+        const ticket = version;
+        sending = true;
+        error();
+        input.value = "";
+        sync();
+        main.classList.remove("fresh");
+        const question = render({ role: "user", content });
+        const liveLabel = el("div", "", "byline row");
+        liveLabel.innerHTML = logo;
+        liveLabel.append("B ai");
+        $("thread").append(liveLabel);
+        const busy = el("div", mode === "chat" ? "Thinking…" : "Looking for an answer…");
+        busy.id = "busy";
+        busy.role = "status";
+        $("thread").append(busy);
+        const slow = setTimeout(() => {
+          if (busy.textContent === "Preparing answer…" || busy.textContent === "Thinking…")
+            busy.textContent = "Working locally… The first response can take a minute or more.";
+        }, 8500);
+        scrollDown();
+        try {
+          if (!chat) {
+            const title = content.replace(/\s+/g, " ").slice(0, 65);
+            const created = await api("/kbs/" + kb + "/conversations", "POST", { title });
+            if (ticket !== version) return;
+            chats.unshift(created);
+            chat = created.id;
+            historyList();
+          }
+          const id = chat;
+          const reply = await api("/conversations/" + id + "/messages", "POST", {
+            content,
+            doc_ids,
+            mode,
+            stream: (text) => {
+              if (ticket === version) {
+                busy.textContent = text;
+                scrollDown();
+              }
+            },
+          });
+          if (ticket === version) {
+            render(reply);
+            scrollDown();
+          } else if (chat === id) await openChat(id);
+        } catch (e) {
+          if (ticket === version) {
+            question.remove();
+            error(e.message);
+            if (e.message.includes("AI settings"))
+              $("error").append(button("Enable AI", () => showSettings(true)));
+            if (!input.value) input.value = content;
+            else
+              $("error").append(
+                button("Restore question", () => {
+                  input.value = content;
+                  error();
+                  sync();
+                }),
+              );
+          }
+        } finally {
+          clearTimeout(slow);
+          busy.remove();
+          liveLabel.remove();
+          sending = false;
+          sync();
+          if (ticket === version) {
+            main.classList.toggle("fresh", !$("thread").childElementCount);
+            scrollDown();
+            input.focus();
+          }
+        }
+      }
+      $("composer").onsubmit = (e) => {
+        e.preventDefault();
+        run(send);
+      };
+      input.onkeydown = (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          run(send);
+        }
+      };
+      run(async () => {
+        sync();
+        health = await api("/health");
+        const items = await api("/kbs");
+        if (!items.length) items.push(await api("/kbs", "POST", { name: "My workspace" }));
+        items.forEach((k) => $("kb").add(new Option(k.name, k.id)));
+        await switchKB();
+      });
+    </script>
+  </body>
+</html>

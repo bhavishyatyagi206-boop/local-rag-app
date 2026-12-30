@@ -1,0 +1,33 @@
+// Original bilingual study notes. Match complete requests only, never loose keywords.
+const studyAnswer = (() => {
+  const topics = [
+    ["binary search|बाइनरी सर्च", "Binary search", "A sorted array lets you discard half the remaining values after comparing the target with the middle element. Stop on an exact match. If the target is smaller, search the left half. Otherwise, search the right half until you find it or the range is empty.", "सॉर्टेड ऐरे में बीच के मान से तुलना करके हर बार आधा हिस्सा हटा सकते हैं। लक्ष्य छोटा हो तो बाएँ और बड़ा हो तो दाएँ खोजें।", "O(log n)"],
+    ["linear search|लीनियर सर्च", "Linear search", "Check each element in order until you find the target or reach the end. The input can be unsorted.", "लक्ष्य मिलने या सूची खत्म होने तक एक-एक मान जाँचते हैं। सूची को सॉर्ट करना ज़रूरी नहीं है।", "O(n)"],
+    ["bfs|breadth first search", "Breadth-first search", "BFS uses a queue to visit a graph one level at a time. It finds shortest paths by edge count in an unweighted graph.", "BFS एक क्यू से ग्राफ़ को स्तर दर स्तर खोजता है। बिना वज़न वाले ग्राफ़ में इससे सबसे कम किनारों वाला रास्ता मिलता है।", "O(V + E)"],
+    ["dfs|depth first search", "Depth-first search", "DFS explores one path as far as possible before backtracking. Use recursion or an explicit stack and track visited vertices in graphs.", "DFS एक रास्ते पर जितना हो सके आगे जाता है और फिर वापस लौटता है। इसमें स्टैक या रिकर्शन का उपयोग होता है।", "O(V + E)"],
+    ["stack|स्टैक","Stack","The last item added is the first removed (LIFO). Push adds an item to the top and pop removes it. Undo history is a common example.","सबसे बाद में डाली गई चीज़ पहले निकलती है (LIFO)। उदाहरण के लिए, Undo सबसे हाल का बदलाव हटाता है।"],
+    ["queue|क्यू","Queue","The first item added is the first removed (FIFO). Enqueue at the back and dequeue from the front, like a line at a ticket counter.","पहले डाली गई चीज़ पहले निकलती है (FIFO), जैसे टिकट की लाइन में।"],
+    ["api|एपीआई","API","An application programming interface defines how programs communicate. For example, a weather app requests a city's forecast from a server and receives structured data.","एपीआई दो प्रोग्राम के बीच जानकारी लेने और देने के नियम तय करता है। जैसे मौसम का ऐप सर्वर से तापमान लेता है।"],
+    ["rag|retrieval augmented generation|आरएजी","RAG","Retrieval-augmented generation finds passages relevant to a question and supplies them to a language model. The model uses that evidence to draft an answer. Retrieval can improve grounding but cannot guarantee accuracy.","RAG पहले सवाल से जुड़े अंश ढूँढता है। फिर भाषा मॉडल उन अंशों की मदद से जवाब बनाता है। जवाब को स्रोत से मिलाकर जाँचें।"],
+    ["dbms|डीबीएमएस","DBMS","A database management system stores, queries and updates structured data. It also manages permissions and concurrent changes. PostgreSQL is one example.","डेटाबेस मैनेजमेंट सिस्टम डेटा को रखने, खोजने और बदलने का सॉफ़्टवेयर है। PostgreSQL इसका एक उदाहरण है।"],
+    ["cloud computing|क्लाउड कंप्यूटिंग","Cloud computing","Cloud computing provides servers, storage or software over a network on demand. For example, you can rent a virtual server to host an app.","क्लाउड कंप्यूटिंग में ज़रूरत के अनुसार नेटवर्क से सर्वर, स्टोरेज या सॉफ़्टवेयर मिलता है।"],
+    ["machine learning|ml|मशीन लर्निंग","Machine learning","A model learns patterns from examples and applies them to new inputs. A spam classifier, for instance, learns from emails labelled spam or normal.","मॉडल उदाहरणों से पैटर्न सीखकर नए डेटा पर अनुमान लगाता है। जैसे ईमेल को स्पैम या सामान्य बताना।"],
+    ["recursion|रिकर्शन","Recursion","A function solves a smaller version of the same problem by calling itself. A base case stops the calls. For example, factorial uses n! = n × (n−1)! with 0! = 1.","फ़ंक्शन उसी समस्या के छोटे रूप को हल करने के लिए खुद को बुलाता है। बेस केस आने पर यह रुकता है।"]
+  ];
+  const lookup = new Map();
+  for (const item of topics) for (const term of item[0].split("|")) lookup.set(term,item);
+  return input => {
+    const q = input.trim().toLowerCase().replace(/[?!.।]+$/u,"").replace(/[-\s]+/g," ");
+    if (/^(hi|hello|hey|नमस्ते)$/.test(q)) return q === "नमस्ते" ? "नमस्ते! आज किस चीज़ में मदद चाहिए?" : "Hi! What would you like to work on?";
+    const hindi = /[\u0900-\u097f]|kya hai|in hindi/.test(q);
+    const term = q.replace(/^(?:what is |what's |define |explain |tell me about |how does )(?:(?:a|an|the) )?/,"")
+      .replace(/ (?:in simple words|in brief|in hindi|work|kya hai|क्या है|समझाओ|कैसे काम करता है)$/,"");
+    const complexity = term.match(/^(?:time complexity of (.+)|(.+) time complexity)$/);
+    const item = lookup.get(complexity ? complexity[1] || complexity[2] : term);
+    if (!item || (complexity && !item[4])) return null;
+    const [,title,en,hi,time] = item;
+    const cost = time ? "\n\n**"+(hindi ? "समय जटिलता" : "Worst-case time")+"**  "+time+
+      (time.includes("V") ? (hindi ? " (एडजेसेंसी लिस्ट में V शीर्ष और E किनारे)" : " with adjacency lists, V vertices and E edges.") : "") : "";
+    return "**"+title+"**\n"+(hindi ? hi : en)+cost;
+  };
+})();

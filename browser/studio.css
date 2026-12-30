@@ -1,0 +1,67 @@
+:root{--bg:#fcfcff;--panel:#f3f4fb;--ink:#1f2137;--muted:#666984;--line:#e2e3f0;--green:#5d49d7;--hint:#e7e5fa;--bubble:#efedff;--shadow:0 14px 42px #4832880d,0 3px 9px #24234608;--glow:#ebe8ff;--edge:#cbc6f5;--blue:#306bc9}
+:root.dark{--bg:#10111c;--panel:#161726;--card:#1c1e30;--ink:#f3f3fc;--muted:#b3b6d1;--line:#31344d;--green:#bab0ff;--hint:#323052;--bubble:#302c54;--glow:#201d3c;--edge:#514977;--blue:#8cceff}
+body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+aside{padding:24px 16px 16px;width:252px;gap:5px}
+.brand{font-size:24px;line-height:1.2;font-family:inherit;font-weight:700;letter-spacing:-1.3px;margin-bottom:24px}
+.brand .mark{filter:drop-shadow(0 4px 6px #5748c021);width:36px;height:36px}
+.primary,.primary:hover,#new{background:linear-gradient(115deg,#6754e8,#5341cc);box-shadow:0 4px 10px #4e38bc21}
+.primary:hover,#new:hover{filter:brightness(1.1)}
+#new{padding:12px 14px;border-radius:12px}
+.label{letter-spacing:1.15px;font-size:10.5px}
+#history p{padding:0 10px}
+#kb{border:1px solid var(--line);background:var(--card);padding:9px}
+#count{background:var(--hint);padding:1px 7px;border-radius:7px;color:var(--green)}
+header{min-height:72px;padding:14px 26px}
+#model{border:1px solid var(--line);background:var(--card);border-radius:30px;padding:7px 13px}
+#model:before{background:#15a678;box-shadow:0 0 0 3px #18b68015}
+#model:after{content:"";border:solid var(--muted);border-width:0 1.5px 1.5px 0;width:5px;height:5px;transform:rotate(45deg);margin:-3px 1px 0 3px}
+main.fresh{background:radial-gradient(ellipse 55% 43% at 50% 35%,var(--glow),transparent)}
+main.fresh .dock{margin:auto;padding-bottom:clamp(22px,7vh,90px)}
+.dock,#thread{max-width:804px}
+#welcome{padding:8px 0 26px}
+.bloom{width:164px;height:122px;display:block;margin:0 auto -2px;filter:drop-shadow(0 10px 17px #6545eb26)}
+h1{font-family:inherit;font-weight:600;font-size:clamp(34px,4vw,51px);letter-spacing:-.055em;line-height:1.15;margin:9px 0 12px}
+em{font-style:normal;background:linear-gradient(100deg,var(--green),var(--blue));background-clip:text;color:transparent}
+#welcome p{font-size:15px}
+#enable{border-radius:24px;background:var(--card);border:1px solid var(--edge);padding:7px 15px}
+#enable:before{content:"✦";margin-right:-3px}
+#composer{border:1px solid var(--edge);padding:16px 17px 14px;border-radius:23px;box-shadow:var(--shadow)}
+#composer:focus-within{border-color:#9485ef;box-shadow:0 0 0 3px #9485ef15, var(--shadow)}
+#input{min-height:56px}
+#input::placeholder{color:var(--muted)}
+#composer select{padding:9px 12px}
+#send:disabled{opacity:.72}
+#ideas{margin:22px auto 0;gap:12px}
+#ideas button{position:relative;display:grid;grid-template-columns:34px 1fr;align-items:center;column-gap:11px;row-gap:1px;font-size:14px;padding:16px 12px;background:var(--card);border-radius:16px}
+#ideas svg{grid-row:1/3;margin:0;background:#eeeaff;color:#674acf}
+#ideas button:nth-child(2) svg{background:#fff1dd;color:#a65c0a}
+#ideas button:nth-child(3) svg{background:#dcf5f4;color:#067975}
+#ideas button:hover{border-color:var(--edge);box-shadow:var(--shadow);transform:translateY(-2px)}
+#hint{padding:16px 0}
+.byline{gap:9px;font-size:15px}
+.byline small{font-size:11px;padding:2px 8px;background:var(--panel);border-radius:6px}
+.msg,.answer,#busy{line-height:1.72;font-size:16px}
+.user{border-radius:22px 22px 6px 22px}
+#busy{color:var(--ink);padding:0 0 24px;overflow-wrap:anywhere}
+#busy:after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-left:5px}
+pre,.codebar{background:#191b30;color:#f3f3ff}
+.codebar{background:#292c46}
+@media(max-width:950px){#ideas button{display:flex;flex-direction:column;align-items:start;gap:6px}}
+@media(max-width:760px){
+header{padding:8px 10px;min-height:54px}
+aside{width:min(290px,88vw)}
+main.fresh .dock{padding-bottom:12px}
+#welcome{padding:10px 0 18px}
+#welcome p{font-size:13px}
+.bloom{width:124px;height:90px}
+#ideas{gap:8px;margin-top:16px}
+#ideas button{flex-direction:row;align-items:center;gap:12px;padding:8px 12px}
+#ideas button:after{content:"↗";margin-left:auto;color:var(--muted)}
+#composer{padding:11px}
+#composer select{padding:8px 4px}
+#composer .row{gap:4px}
+#input{min-height:46px}
+#hint{padding:10px 0}
+}
+@media(max-height:680px){.bloom{height:65px}#welcome{padding:2px 0 12px}main.fresh .dock{padding-bottom:5px}}
+#model:not(.ready):before{background:var(--muted);box-shadow:none}
