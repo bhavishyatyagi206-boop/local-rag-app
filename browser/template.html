@@ -619,13 +619,13 @@
       <div class="label">Recent chats</div>
       <div id="history"></div>
       <hr />
-      <button id="settings" data-i="sliders">AI settings</button>
+      <button id="settings" data-i="sliders">About B ai</button>
       <small style="padding: 4px 11px">Private workspace · On device</small>
     </aside>
     <main class="fresh">
       <header>
         <button id="toggle" data-i="side" title="Toggle sidebar"></button>
-        <button id="model" title="AI settings"></button>
+        <button id="model" title="About B ai"></button>
         <div class="grow"></div>
         <button id="theme" title="Toggle theme" data-i="moon"></button>
         <button id="compose" title="New chat" data-i="edit"></button>
@@ -664,7 +664,7 @@
           </button>
           <button data-i="file" data-p="">Upload a file<small>Ask about your notes</small></button>
         </div>
-        <small id="hint" class="note"></small>
+        <small id="hint" role="status" class="note"></small>
       </div>
     </main>
     <input type="file" id="files" accept=".txt,.pdf,.docx,.xlsx" multiple hidden />
@@ -771,31 +771,26 @@
         $("model").replaceChildren(
           el(
             "span",
-            brain.ready ? brain.name() : brain.loading ? "Loading model…" : "Local AI",
+            brain.ready ? "Ready" : brain.loading ? "Starting…" : "Local AI",
             "clip",
           ),
         );
 
         $("source").hidden = mode === "chat" || !docs.length;
-        const downloadHint = "General chat loads " + brain.name() + " automatically · " + brain.info()[1] + " if not saved";
-        $("hint").textContent = {
-          auto: brain.ready ? "Uses matching files first, then general knowledge." : "Files first. " + downloadHint,
-          chat: brain.ready
-            ? (brain.status.includes("session only") ? "Model available for this session only · Verify important answers" : "On-device AI · Verify important answers")
-            : downloadHint,
-          documents: "Searches only your files · Open a citation to check the source.",
-        }[mode];
+        $("hint").textContent = queued.length
+          ? queued.length + " waiting · Replies appear in the original chat, in order."
+          : sending ? "You can send another question while I reply."
+          : mode === "documents" ? "Searches only your files · Open a citation to check the source."
+          : mode === "auto" ? "Uses matching files first, then general knowledge."
+          : "On-device AI · Verify important answers";
         if (sessionOnly) $("hint").textContent = "Session only · Changes will disappear on reload. " + $("hint").textContent;
-        $("stop").hidden = !sending || mode === "documents";
+        $("stop").hidden = !sending || active?.id !== chat || mode === "documents";
         $("send").hidden = sending && !input.value.trim();
         $("send").title = sending ? "Queue next message" : "Send message";
         $("send").setAttribute("aria-label", $("send").title);
-        if (sending && input.value.trim()) $("hint").textContent = queued
-          ? "Queued for this chat. Edit to cancel."
-          : "Press Enter to queue your next message.";
         $("mode").disabled = sending;
         $("source").disabled = sending;
-        $("send").disabled = !kb || !!queued || uploading || !input.value.trim();
+        $("send").disabled = !kb || uploading || !input.value.trim();
         input.style.height = "auto";
         input.style.height = Math.min(165, input.scrollHeight) + "px";
       }
@@ -805,9 +800,9 @@
         sync();
       };
       document.addEventListener("bai-storage", sync);
-      let draftTimer, queued = null;
+      let draftTimer, active;
+      const queued = [];
       input.oninput = () => {
-        queued = null;
         sync();
         clearTimeout(draftTimer);
         const ticket = version;
@@ -819,100 +814,13 @@
           brain.prepareDraft(text);
         }, 650);
       };
-      $("stop").onclick = () => { queued = null; brain.stop(); sync(); };
-      $("settings").onclick = $("model").onclick = () => showSettings(false);
-      function showSettings(resume) {
-        popup("On-device AI");
-        const options = el("select");
-        options.setAttribute("aria-label", "Model size");
-        for (const [k, [size, bytes]] of Object.entries(brain.models))
-          options.add(
-            new Option(
-              "Qwen2.5 " + size + " · " + bytes + (k === "large" ? " · Higher quality" : " · Quick"),
-              k,
-            ),
-          );
-        options.value = brain.choice;
-        options.disabled = sending || brain.loading;
-        options.onchange = () =>
-          run(async () => {
-            await brain.select(options.value);
-            sync();
-            showSettings(resume);
-          });
-        const status = el("p", brain.status);
-        status.id = "modelState";
-        const manual = el("a", "Download the model file separately");
-        manual.href = brain.url();
-        manual.target = "_blank";
-        manual.rel = "noopener noreferrer";
-        const pick = el("input");
-        pick.type = "file";
-        pick.accept = ".gguf";
-        pick.hidden = true;
-        const start = async (file) => {
-          if (sending || brain.loading) return;
-          const job = brain.load(file, true);
-          sync();
-          showSettings(resume);
-          try {
-            await job;
-            sync();
-            if (modal.open && $("modelState")) {
-              modal.close();
-              error();
-            }
-            if (resume && resume.version === version && resume.content === input.value.trim()) await send();
-          } catch (e) {
-            sync();
-            showSettings(resume);
-            $("modelState").textContent =
-              e.message === "Download cancelled."
-                ? e.message
-                : "Couldn't load the model. Check storage and network, or download the linked GGUF and choose it below.";
-          }
-        };
-        pick.onchange = () => {
-          if (pick.files.length) run(() => start(pick.files[0]));
-        };
-        panel.append(
-          el(
-            "p",
-            "Download an open model from Hugging Face to answer general questions locally. Quick uses a smaller model for faster, shorter answers and may miss details. Switching unloads the current model. Your questions and files stay in this browser.",
-          ),
-          options,
-          status,
-        );
-        if (brain.choice === "large" && !sending && !brain.loading) {
-          panel.append(button("Switch to Quick · 491 MB", () => run(async () => {
-            await brain.select("small");
-            await start();
-          }), null, "primary"));
-        }
-        if (brain.loading) panel.append(button("Cancel download", () => brain.stop()));
-        else if (!brain.ready) {
-          const go = button("Download & enable · " + brain.info()[1], () => start(), null, "primary");
-          brain.cached().then((hit) => {
-            if (hit) go.textContent = "Load saved model";
-          });
-          panel.append(
-            go,
-            el("hr"),
-            manual,
-            pick,
-            button("Choose downloaded GGUF", () => pick.click()),
-          );
-        }
-        panel.append(
-          el(
-            "p",
-            "Chat uses recent messages. Auto can also use selected files. Documents quotes passages without generating text. This app has no live web search.",
-            "muted",
-          ),
-        );
-      }
+      $("stop").onclick = () => { brain.stop(); sync(); };
+      $("settings").onclick = $("model").onclick = () => {
+        popup("About B ai");
+        panel.append(el("p", "Chat starts automatically and uses recent messages in this chat. The first general question needs an internet connection to prepare local AI. Your files and messages stay in this browser."),
+          el("p", "Auto uses matching files first. Documents quotes passages directly. There is no live web search.", "muted"));
+      };
       function reset() {
-        queued = null;
         $("mode").value = "chat";
         version++;
         chat = "";
@@ -1001,7 +909,6 @@
         $("scroll").scrollTop = $("scroll").scrollHeight;
       }
       async function openChat(id) {
-        queued = null;
         const ticket = ++version;
         const messages = await api("/conversations/" + id + "/messages");
         if (ticket !== version) return;
@@ -1269,99 +1176,86 @@
         return node;
       }
       async function send() {
-        const content = input.value.trim(),
-          mode = $("mode").value;
+        const content = input.value.trim(), mode = $("mode").value;
         if (uploading || !kb || !content) return;
-        if (sending) {
-          queued = { content, version, mode, source: $("source").value };
-          sync();
-          return;
-        }
-        if (mode === "documents" && !docs.length) {
-          error("Upload a document with the + button first.");
-          return;
+        if (mode === "documents" && !docs.length) return error("Upload a document with the + button first.");
+        if (!chat) {
+          const created = createChat(kb, content.replace(/\s+/g, " ").slice(0, 65));
+          chats.unshift(created);
+          chat = created.id;
+          historyList();
         }
         const doc_ids = mode !== "chat" && $("source").value ? [$("source").value] : null;
-        const ticket = version;
-        sending = true;
-        error();
+        queued.push({ id: chat, content, mode, doc_ids });
         input.value = "";
+        error();
         sync();
-        main.classList.remove("fresh");
-        const question = render({ role: "user", content });
+        if (sending) return;
+        sending = true;
+        try {
+          while (queued.length) {
+            active = queued.shift();
+            sync();
+            await replyTo(active);
+          }
+        } finally {
+          sending = false;
+          active = null;
+          sync();
+        }
+      }
+      async function replyTo({ id, content, mode, doc_ids }) {
+        // Re-check identity on every render, even if the user changes chats mid-stream.
+        if (!store.chats.some(c => c.id === id)) return;
+        const visible = () => id === chat;
+        if (visible()) {
+          main.classList.remove("fresh");
+          render({ role: "user", content });
+        }
         const liveLabel = el("div", "", "byline row");
         liveLabel.innerHTML = logo;
         liveLabel.append("B ai");
-        $("thread").append(liveLabel);
+
         const busy = el("div", mode === "chat" ? "Thinking…" : "Looking for an answer…");
         busy.id = "busy";
         busy.role = "status";
-        $("thread").append(busy);
+        if (visible()) $("thread").append(liveLabel, busy);
         const started = performance.now();
         const slow = setInterval(() => {
           if (busy.textContent === "Preparing answer…" || busy.textContent.startsWith("Working locally…"))
             busy.textContent = "Working locally… " + Math.round((performance.now()-started)/1000) + "s";
         }, 3000);
-        scrollDown();
+        if (visible()) scrollDown();
         try {
-          if (!chat) {
-            const title = content.replace(/\s+/g, " ").slice(0, 65);
-            const created = await api("/kbs/" + kb + "/conversations", "POST", { title });
-            if (ticket !== version) return;
-            chats.unshift(created);
-            chat = created.id;
-            historyList();
-          }
-          const id = chat;
           const reply = await api("/conversations/" + id + "/messages", "POST", {
             content,
             doc_ids,
             mode,
             stream: (text) => {
-              if (ticket === version) {
+              if (visible()) {
                 busy.textContent = text;
                 scrollDown();
               }
             },
           });
-          if (ticket === version) {
+          if (visible()) {
+            if (!busy.isConnected) render({ role: "user", content });
             render(reply);
-            scrollDown();
-          } else if (chat === id) await openChat(id);
+          }
         } catch (e) {
-          queued = null;
-          if (ticket === version) {
-            question.remove();
-            error(e.message);
-            if (e.message.includes("AI settings"))
-              $("error").append(button("Enable AI", () => showSettings({version, content})));
-            if (!input.value) input.value = content;
-            else
-              $("error").append(
-                button("Restore question", () => {
-                  input.value = content;
-                  error();
-                  sync();
-                }),
-              );
+          if (visible()) {
+            if (!busy.isConnected) render({ role: "user", content });
+            $("thread").append(el("p", e.message, "muted"), button("Retry", () => {
+              input.value = content;
+              sync();
+              input.focus();
+            }));
           }
         } finally {
           clearInterval(slow);
           busy.remove();
           liveLabel.remove();
-          sending = false;
-          const next = queued;
-          queued = null;
-          sync();
-          if (next && next.version === version && next.mode === $("mode").value &&
-              next.source === $("source").value && next.content === input.value.trim()) {
-            queueMicrotask(() => run(send));
-          }
-          if (ticket === version) {
-            main.classList.toggle("fresh", !$("thread").childElementCount);
-            scrollDown();
-            input.focus();
-          }
+          if (visible()) scrollDown();
         }
       }
       $("composer").onsubmit = (e) => {

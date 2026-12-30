@@ -67,43 +67,54 @@ const brain = (() => {
     const signal = control.signal;
     let llm;
     try {
-      report("Checking this browser for " + name() + "…");
+      report("Getting ready…");
       const cache = file ? null : await cached();
       signal.throwIfAborted();
-      if (!file && !cache && !download) throw Error("Open AI settings to enable general chat.");
+      if (!file && !cache && !download) throw Error("Local AI is unavailable.");
       const { Wllama } = await import("./wllama.mjs");
       let blob = file;
       if (cache) {
-        report("Reading saved model…");
+        report("Getting ready…");
         blob = cache instanceof Blob ? cache : await cache.blob();
       }
       if (!blob) {
-        report("Connecting to Hugging Face…");
-        let res;
+        report("Preparing local AI…");
+        // Limit idle time, not total time on slower connections.
+        const request = new AbortController();
+        const cancel = () => request.abort();
+        signal.addEventListener("abort", cancel);
+        let timer;
+        const refresh = () => {
+          clearTimeout(timer);
+          timer = setTimeout(cancel, 45000);
+        };
         try {
-          res = await fetch(url(), { signal, credentials: "omit", referrerPolicy: "no-referrer" });
-        } catch {
-          throw Error("Could not reach the model download. Check your connection or choose a saved GGUF file in AI settings.");
+          refresh();
+          const res = await fetch(url(), { signal: request.signal, credentials: "omit", referrerPolicy: "no-referrer" });
+          if (!res.ok) throw Error("Connection failed.");
+          const reader = res.body.getReader(), parts = [];
+          let total = 0, percent = 0;
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            refresh();
+            total += value.length;
+            parts.push(value);
+            if (total > 1250000000) throw Error("Unexpected file size.");
+            const progress = Math.min(99, Math.floor(total / (choice === "small" ? 4910000 : 11200000)));
+            if (percent !== progress) report("Preparing local AI… " + (percent = progress) + "%");
+          }
+          blob = new Blob(parts);
+        } finally {
+          clearTimeout(timer);
+          cancel();
+          signal.removeEventListener("abort", cancel);
         }
-        if (!res.ok) throw Error("Model download failed.");
-        const reader = res.body.getReader(),
-          parts = [];
-        let total = 0;
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          total += value.length;
-          parts.push(value);
-          if (total > 1250000000) throw Error("Unexpected file size.");
-          report("Downloading · " + Math.floor(total / 1e6) + " MB of about " + info()[1]);
-        }
-        blob = new Blob(parts);
-        parts.length = 0;
       }
       if ((await blob.slice(0, 4).text()) !== "GGUF" || blob.size < 300000000 || blob.size > 1250000000)
         throw Error("Use the linked Qwen GGUF file.");
       signal.throwIfAborted();
-      report("Starting " + name() + " on this device…");
+      report("Starting local AI…");
       llm = new Wllama({ "single-thread/wllama.wasm": new URL("wllama.wasm", location.href).href });
       await llm.loadModel([blob], { n_ctx: 3072, n_threads: 1, n_batch: 64 });
       signal.throwIfAborted();
@@ -131,7 +142,8 @@ const brain = (() => {
         try {
           await llm.exit();
         } catch {}
-      if (signal.aborted) throw Error("Download cancelled.");
+      if (signal.aborted) throw Error("Stopped.");
+      report("");
       throw e;
     } finally {
       loading = false;
@@ -193,10 +205,15 @@ const brain = (() => {
   }
   async function generate(history, q, refs, stream) {
     if (!runtime) {
-      try { await load(null, true); }
-      catch (e) {
-        if (e.message === "Download cancelled." || e.message.includes("AI settings")) throw e;
-        throw Error("Could not start " + name() + ". Retry or choose Quick or a saved GGUF in AI settings.");
+      for (let attempt = 0; !runtime; attempt++) {
+        try { await load(null, true); }
+        catch (e) {
+          if (e.message === "Stopped.") throw e;
+          if (attempt || globalThis.navigator?.onLine === false)
+            throw Error("Local AI couldn’t start. Check your connection and retry. Calculations and built-in study answers still work.");
+          if (choice === "large") choice = "small";
+          stream("Reconnecting…");
+        }
       }
     }
     stream("Preparing answer…");
@@ -228,7 +245,12 @@ const brain = (() => {
         abortSignal: signal,
         onNewToken: (_t, _p, text) => { count++; stream(text, true); },
       });
-      let result = await complete(true);
+      let result;
+      try { result = await complete(true); }
+      catch {
+        if (signal.aborted) throw Error("Stopped.");
+        result = "";
+      }
       if (!result.trim() && !signal.aborted) {
         stream("Retrying with a fresh model context…");
         count = 0;

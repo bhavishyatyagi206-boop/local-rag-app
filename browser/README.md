@@ -10,6 +10,7 @@ From the repository root, run the following commands with Node.js 22+ and Python
 cd browser
 node test.cjs
 node build.cjs
+node replies.cjs
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
@@ -19,7 +20,10 @@ Open [localhost](http://127.0.0.1:8080). The bundled index.html is also ready to
 
 - Ask “API क्या है?” or “Explain binary search” in Chat. A narrow lookup returns labelled bilingual study notes for 12 concepts. Arithmetic uses a separate parser.
 - Switch to Documents and ask “What does BFS use?” Open the citation for Algorithms.txt page 2. The worker uses Pyodide to run the bundled snapshot of ragcore.py with BM25. Local keyword search is available if the worker fails.
-- Choose Enable AI chat for free-form generation. Quick uses Qwen2.5 0.5B (491 MB), and Higher quality uses 1.5B (1.12 GB). Weights are downloaded from Hugging Face or opened locally as GGUF files. They are excluded from Git. Auto can include matching document excerpts.
+- Ask “What is the capital of Italy?” and immediately send “What country is that city in?” and “15% of 240”. Watch the waiting count and check the order of the replies. Chat automatically fetches Qwen2.5 from Hugging Face on first use if needed (491 MB by default, 1.12 GB for a previously selected large model). Auto can include matching document excerpts.
+- One model processes questions in submission order. Each queued item keeps its original conversation, mode and selected source. This avoids overlapping generations and lets follow-ups use the previous answer. A slow question delays later ones. The queue lives in memory, so keep the tab open until it drains.
+- The simulated regression in replies.cjs completed 20 of 20 queued turns with one model startup, a cache error on turn six and a separate chat. It checks ordering and isolation, not answer quality or latency.
+
 - Open Details under a reply for timing. Compare the same question on the same device after startup. Keep lookup time separate from first-token and total generation times.
 
 ## Design and limits

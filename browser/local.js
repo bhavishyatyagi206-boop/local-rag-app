@@ -23,12 +23,18 @@ const store = savedWorkspace || {
     },
   ],
 };
-function save() {
+function createChat(kb, title) {
+  const c = { kb, id: uid(), title, messages: [] };
+  store.chats.unshift(c);
+  save(true);
+  return c;
+}
+function save(chatWrite = false) {
   if (sessionOnly) return;
   try {
     localStorage.setItem(key, JSON.stringify(store));
   } catch (err) {
-    if (err.name === "SecurityError") { sessionOnly = true; return; }
+    if (err.name === "SecurityError" || (chatWrite && err.name === "QuotaExceededError")) { sessionOnly = true; return; }
     throw Error("Browser storage is full. Remove a document or try a smaller file.");
   }
 }
@@ -201,10 +207,7 @@ async function api(path, method = "GET", data) {
       return added;
     }
     if (method === "GET") return store.chats.filter((c) => c.kb === id);
-    const c = { kb: id, id: uid(), title: data.title, messages: [] };
-    store.chats.unshift(c);
-    save();
-    return c;
+    return createChat(id, data.title);
   }
   if (group === "documents") {
     if (sub === "chunks") {
@@ -294,7 +297,7 @@ async function api(path, method = "GET", data) {
   };
   c.messages.push({ role: "user", content: data.content, debug: { scope } }, msg);
   try {
-    save();
+    save(true);
   } catch (e) {
     c.messages.splice(-2);
     throw e;
