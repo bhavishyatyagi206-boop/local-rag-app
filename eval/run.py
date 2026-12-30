@@ -95,9 +95,8 @@ def evaluate_configuration(
                 total_citations += 1
                 doc_pages = source_texts.get(cit["doc_name"], {})
                 page_text = doc_pages.get(cit["page_number"], "")
-                # Clean excerpt without ellipsis
-                clean_excerpt = cit["excerpt"].rstrip(".").strip()
-                if clean_excerpt and (clean_excerpt in page_text or clean_excerpt[:60] in page_text):
+                excerpt = cit["excerpt"]
+                if excerpt.strip() and excerpt in page_text:
                     valid_citations += 1
 
         else:
