@@ -1,14 +1,15 @@
 """
 Retrieval evaluation harness:
-Computes Recall@k, MRR (Mean Reciprocal Rank), Citation Validity, and No-Answer Specificity
+Computes Recall@k, MRR, citation validity, expected phrase coverage and abstention
 across retrieval configurations (Lexical BM25 and Hybrid RRF).
 Usage: python -m eval.run
 """
 
 from __future__ import annotations
 import json
-import os
+import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -39,6 +40,21 @@ def build_evaluation_kb(sample_docs_dir: Path) -> Tuple[KnowledgeBase, Dict[str,
     return kb, source_texts
 
 
+def missing_answer_phrases(answer: str, phrases: List[str]) -> List[str]:
+    """Require every labeled phrase in the answer body, excluding the source label."""
+    if answer.startswith("Based on ") and "\n\n" in answer:
+        answer = answer.split("\n\n", 1)[1]
+
+    def normalize(text: str) -> str:
+        return " ".join(unicodedata.normalize("NFC", text.casefold()).split())
+
+    body = normalize(answer)
+    return [
+        phrase for phrase in phrases
+        if not re.search(r"(?<!\w)" + re.escape(normalize(phrase)) + r"(?!\w)", body)
+    ]
+
+
 def evaluate_configuration(
     kb: KnowledgeBase,
     questions: List[Dict[str, Any]],
@@ -59,8 +75,10 @@ def evaluate_configuration(
     total_citations = 0
 
     no_answer_correct = 0
+    labeled = 0
+    missing_phrases = []
 
-    for q in questions:
+    for index, q in enumerate(questions, 1):
         query = q["question"]
         expected_docs = set(q["expected_docs"])
         expected_page = q.get("expected_page")
@@ -70,6 +88,12 @@ def evaluate_configuration(
         status = res["status"]
 
         if q["is_answerable"]:
+            if q.get("expected_keywords"):
+                labeled += 1
+                missing = missing_answer_phrases(res["answer"], q["expected_keywords"])
+                if missing:
+                    missing_phrases.append((q.get("id", index), missing))
+
             # Evaluate Recall@k and MRR
             found_rank = None
             for rank, cit in enumerate(retrieved_citations, start=1):
@@ -116,6 +140,9 @@ def evaluate_configuration(
 
     return {
         "config": config_name,
+        "labeled_answers": labeled,
+        "answer_phrase_coverage": (labeled - len(missing_phrases)) / labeled if labeled else None,
+        "missing_phrases": missing_phrases,
         "total_questions": total_q,
         "answerable_questions": n_ans,
         "unanswerable_questions": n_unans,
@@ -180,8 +207,14 @@ def main():
         print(row)
 
     print(divider)
-    print("Note: All metrics above are computed deterministically against ground-truth document spans.")
-    print("      No LLM-judged metrics were used; zero metric fabrication.")
+    for metrics in results:
+        total = metrics["labeled_answers"]
+        misses = metrics["missing_phrases"]
+        score = f"{total - len(misses)}/{total}" if total else "unlabeled"
+        print(f"{metrics['config']} | Answers containing all expected phrases {score}")
+        for case_id, phrases in misses:
+            print(f"  Q{case_id} missing {', '.join(phrases)}")
+    print("Literal phrase coverage can miss paraphrases and cannot establish factual correctness.")
     print("================================================================================")
 
 
