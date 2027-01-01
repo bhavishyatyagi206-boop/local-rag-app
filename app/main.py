@@ -343,14 +343,19 @@ def send_message(conv_id: str, payload: MessageCreate):
     scope = {"mode": payload.mode, "documents": sorted(payload.doc_ids)
              if payload.doc_ids is not None else None}
     history = []
+    previous_reply = None
     for msg in reversed(db.list_messages(conv_id)[-8:]):
         if (msg.get("debug") or {}).get("scope") != scope:
             break
+        # Keep citation metadata separate from the messages sent to a model.
+        if not history and msg["role"] == "assistant" and msg.get("citations"):
+            previous_reply = msg
         if msg["role"] in ("user", "assistant"):
             history.append({"role": msg["role"], "content": msg["content"][:1800]})
     result = kb_manager.ask(
         kb_id=kb_id, query=question, top_k=payload.top_k or 5,
         doc_ids=payload.doc_ids, mode=payload.mode, history=history[::-1],
+        previous_reply=previous_reply,
     )
     return db.save_exchange(conv_id, question, result, scope)
 

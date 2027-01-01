@@ -6,6 +6,7 @@ file ingestion, extraction, and RAG execution.
 from __future__ import annotations
 import hashlib
 import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -25,6 +26,46 @@ SUMMARY_TRIGGERS = (
     "what is this file", "what is the pdf", "what is this pdf", "main points",
     "brief this", "what is it about"
 )
+
+
+# Only a complete, topic-free request can refer back to a cited turn.
+FOLLOW_UPS = {
+    "more", "tell me more", "go on", "continue", "repeat", "repeat that",
+    "say that again", "explain that", "explain it", "explain this",
+    "explain that again", "explain it again", "tell me more about it",
+    "tell me more about that", "tell me more about this", "what does that mean",
+    "explain this again", "repeat it", "say it again", "elaborate",
+    "फिर से बताओ", "दोबारा बताओ", "और बताओ", "इसे समझाओ", "फिर से समझाओ",
+    "aur batao", "phir se batao",
+}
+
+
+def _is_follow_up(query: str) -> bool:
+    phrase = " ".join(query.casefold().split()).rstrip("?.!। ")
+    return phrase.removeprefix("please ").removesuffix(" please") in FOLLOW_UPS
+
+
+def _current_evidence(
+    kb: KnowledgeBase, reply: Optional[Dict[str, Any]], doc_ids: Optional[List[str]], top_k: int,
+) -> List[Tuple[Chunk, float]]:
+    """Resolve stored references against live chunks, never replay stored text."""
+    if not reply:
+        return []
+    allowed = set(doc_ids) if doc_ids is not None else None
+    cited = reply["citations"][:top_k]
+    wanted = {c["chunk_id"] for c in cited}
+    current = {c.id: c for c in kb.chunks if c.id in wanted}
+    evidence = []
+    for citation in cited:
+        chunk = current.get(citation["chunk_id"])
+        if chunk is None or chunk.doc_id != citation["doc_id"]:
+            continue
+        if allowed is not None and chunk.doc_id not in allowed:
+            continue
+        excerpt = citation["excerpt"]
+        if chunk.page_number == citation["page_number"] and excerpt and excerpt in chunk.text:
+            evidence.append((chunk, citation["score"]))
+    return evidence
 
 
 class IngestionValidationError(Exception):
@@ -246,7 +287,7 @@ class KnowledgeBaseManager:
         query: str,
         top_k: int = 5,
         doc_ids: Optional[List[str]] = None,
-        *, mode: str = "auto", history=None,
+        *, mode: str = "auto", history=None, previous_reply: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Query a specific Knowledge Base with KB boundary isolation.
@@ -269,16 +310,20 @@ class KnowledgeBaseManager:
 
         retrieval_start = time.time()
         retrieved_chunks = []
+        evidence_query = query
         if mode != "chat":
-            retrieved_chunks = kb.retrieve(query=query, top_k=top_k, doc_ids=doc_ids)
-            if history and not any(score > 0 for _, score in retrieved_chunks):
-                # Resolve short follow-ups without crossing document or chat boundaries.
-                words = set(query.lower().strip("?.!").split())
-                if words & {"that", "it", "this", "those", "more", "again", "its", "them"}:
-                    previous = next((m["content"] for m in reversed(history)
-                                     if m["role"] == "user"), "")
-                    if previous:
-                        retrieved_chunks = kb.retrieve(query=previous, top_k=top_k, doc_ids=doc_ids)
+            if history is not None and _is_follow_up(query):
+                retrieved_chunks = _current_evidence(kb, previous_reply, doc_ids, top_k)
+                if retrieved_chunks:
+                    debug = previous_reply["debug"]
+                    evidence_query = debug.get("evidence_query") or debug.get("query") or query
+            else:
+                # Avoid matching generic request words in an unrelated passage.
+                if history is not None:
+                    topic = re.fullmatch(r"(?:please\s+)?tell me more about\s+(.+)", query, re.I)
+                    if topic:
+                        evidence_query = topic.group(1)
+                retrieved_chunks = kb.retrieve(query=evidence_query, top_k=top_k, doc_ids=doc_ids)
 
         retrieved_chunks = [(c, score) for c, score in retrieved_chunks if score > 0]
 
@@ -304,12 +349,14 @@ class KnowledgeBaseManager:
         if history is not None and client.provider == "extractive" and mode != "documents" and not retrieved_chunks:
             raise LLMError("General chat needs a language model. Choose Ollama or use Documents.", 503)
         try:
-            answer, provider_name, model_name = client.generate_answer(query, retrieved_chunks, **options)
+            # Extractive selection needs topic words. A chat model needs the actual request.
+            prompt = evidence_query if client.provider == "extractive" else query
+            answer, provider_name, model_name = client.generate_answer(prompt, retrieved_chunks, **options)
         except LLMError:
             if history is None or not retrieved_chunks:
                 raise
             answer, provider_name, model_name = LLMClient(provider="extractive").generate_answer(
-                query, retrieved_chunks
+                evidence_query, retrieved_chunks
             )
         if history is None and not retrieved_chunks and provider_name != "extractive":
             answer = "General knowledge · No matching document passages found.\n\n" + answer
@@ -326,7 +373,7 @@ class KnowledgeBaseManager:
             if chunk.id in seen:
                 continue
             seen.add(chunk.id)
-            excerpt = evidence_excerpt(chunk.text, query)
+            excerpt = evidence_excerpt(chunk.text, evidence_query)
             citations.append({
                 "chunk_id": chunk.id,
                 "doc_id": chunk.doc_id,
@@ -347,6 +394,7 @@ class KnowledgeBaseManager:
             "citations": citations,
             "debug": {
                 "query": query,
+                **({"evidence_query": evidence_query} if evidence_query != query else {}),
                 "mode": mode,
                 "provider": provider_name,
                 "model": model_name,
