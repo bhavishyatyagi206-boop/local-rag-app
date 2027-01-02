@@ -60,6 +60,10 @@ class Chunk:
 
 
 STOP_WORDS = {
+    # Hindi question words, auxiliaries and postpositions are weak evidence.
+    "क्या", "कब", "कहाँ", "कहां", "कौन", "किस", "कैसे", "क्यों", "कितने", "कितनी", "कितना",
+    "है", "हैं", "था", "थी", "थे", "हूँ", "हो", "का", "की", "के", "को", "में", "पर", "से", "ने",
+    "यह", "वह", "और", "लिए",
     "a", "about", "above", "after", "again", "against", "all", "am", "an", "and",
     "any", "are", "as", "at", "be", "because", "been", "before", "being",
     "below", "between", "both", "but", "by", "can", "cannot", "could", "did", "do",
@@ -341,18 +345,19 @@ class BM25Index:
 
         # Identify substantive content terms vs stop words
         content_tokens = [t for t in q_tokens if t not in STOP_WORDS]
-        tokens_to_score = content_tokens if content_tokens else q_tokens
+        if not content_tokens:
+            return scores
 
         for idx, freq_dict in enumerate(self.doc_freqs):
             dl = self.doc_len[idx]
             # If we have content terms, ensure at least one content term is present
-            if content_tokens and not any(t in freq_dict for t in content_tokens):
+            if not any(t in freq_dict for t in content_tokens):
                 scores[idx] = 0.0
                 continue
 
             doc_score = 0.0
             denom_part = self.k1 * (1.0 - self.b + self.b * (dl / self.avgdl))
-            for q in tokens_to_score:
+            for q in content_tokens:
                 if q in freq_dict:
                     f = freq_dict[q]
                     idf_val = self.idf.get(q, 0.0)
@@ -606,8 +611,8 @@ class KnowledgeBase:
         best_chunk, top_score = relevant[0]
 
         # Extract the most relevant sentence from best_chunk
-        q_tokens = set(_tokenize(query))
-        sentences = re.split(r"(?<=[.!?])\s+", best_chunk.text)
+        q_tokens = set(_tokenize(query)) - STOP_WORDS
+        sentences = re.split(r"(?<=[.!?।])\s+", best_chunk.text)
         best_sentence = best_chunk.text
         max_overlap = -1
 
